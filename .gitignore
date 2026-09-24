@@ -1,0 +1,16 @@
+# Local environment files; keep the checked-in templates.
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Go build output.
+/bin/
+*.exe
+*.test
+
+# Test and tool output.
+coverage.out
+*.log
+
+.DS_Store
