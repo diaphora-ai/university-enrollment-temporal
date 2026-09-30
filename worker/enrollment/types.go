@@ -1,5 +1,7 @@
 package enrollment
 
+//Structs with json:"..." tags
+
 import "time"
 
 type EnrollmentInput struct {

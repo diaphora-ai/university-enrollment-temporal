@@ -1,5 +1,7 @@
 package enrollment
 
+//No Zod: decode JSON into typed structs, then a Validate() error method per output
+
 import (
 	"encoding/json"
 	"errors"

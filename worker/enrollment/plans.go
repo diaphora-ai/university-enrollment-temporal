@@ -1,5 +1,6 @@
 package enrollment
 
+//Plan keys become const strings. No generic output map; each call decodes into its own struct.
 import (
 	"fmt"
 	"os"
