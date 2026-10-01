@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -38,11 +39,6 @@ func toFMLParams(params map[string]any) map[string]string {
 		result[key] = toFml(value)
 	}
 	return result
-}
-
-// TODO: add Item, DocumentRef and Attempt, plus NudgeInput and NotifyInput.
-type ReviewInput struct {
-	StudentID string `json:"student_id"`
 }
 
 // invokeDiaphora runs one plan (the stub when Diaphora is off) and decodes its output into T.
@@ -82,10 +78,86 @@ func invokeDiaphora[T any, PT interface {
 	return out, nil
 }
 
-// TODO: the four activities, each a method on *Activities that builds a
-// DiaphoraRequest and returns invokeDiaphora[...]:
-//   - CheckChecklist(ctx, studentID) (ChecklistStatus, error)
-//   - ReviewDocument(ctx, ReviewInput) (DocumentReview, error): set out.Item = in.Item afterwards
-//   - Nudge(ctx, NudgeInput) (NudgeResult, error): send idempotency_key from activity.GetInfo(ctx)
-//   - NotifyAndRecord(ctx, NotifyInput) (NotifyAndRecordResult, error): check Fields against an
-//     allow-list first; fail with a non-retryable "FieldNotAllowed" error
+//Input structs
+
+type ReviewInput struct {
+	StudentID   string `json:"student_id"`
+	Item        string `json:"item"`
+	DocumentRef string `json:"document_ref"`
+	Attempt     int    `json:"attempt"`
+}
+
+type NudgeInput struct {
+	StudentID     string   `json:"student_id"`
+	FirstName     string   `json:"first_name"`
+	Item          string   `json:"item"`
+	Deadline      string   `json:"deadline"`
+	OfficeContact string   `json:"office_contact"`
+	NudgeNumber   int      `json:"nudge_number"`
+	Reasons       []string `json:"reasons"`
+}
+
+type NotifyInput struct {
+	StudentID string            `json:"student_id"`
+	Channel   string            `json:"channel"`
+	Text      string            `json:"text"`
+	Fields    map[string]string `json:"fields"`
+}
+
+func (a *Activities) CheckChecklist(ctx context.Context, studentID string) (ChecklistStatus, error) {
+	return invokeDiaphora[ChecklistStatus](ctx, a, DiaphoraRequest{
+		Plan:       PlanChecklistStatus,
+		Parameters: map[string]any{"student_id": studentID},
+	})
+}
+
+func (a *Activities) ReviewDocument(ctx context.Context, in ReviewInput) (DocumentReview, error) {
+	out, err := invokeDiaphora[DocumentReview](ctx, a, DiaphoraRequest{
+		Plan:       PlanReviewDocument,
+		Parameters: map[string]any{"student_id": in.StudentID, "item": in.Item, "document_ref": in.DocumentRef, "attempt": in.Attempt},
+	})
+	if err != nil {
+		return DocumentReview{}, err
+	}
+	out.Item = in.Item
+	return out, nil
+}
+
+func (a *Activities) Nudge(ctx context.Context, in NudgeInput) (NudgeResult, error) {
+	info := activity.GetInfo(ctx)
+	idempotencyKey := info.WorkflowExecution.ID + "/" + info.ActivityID
+
+	return invokeDiaphora[NudgeResult](ctx, a, DiaphoraRequest{
+		Plan: PlanNudge,
+		Parameters: map[string]any{
+			"student_id":      in.StudentID,
+			"first_name":      in.FirstName,
+			"item":            in.Item,
+			"deadline":        in.Deadline,
+			"office_contact":  in.OfficeContact,
+			"nudge_number":    in.NudgeNumber,
+			"reasons":         strings.Join(in.Reasons, "; "),
+			"idempotency_key": idempotencyKey,
+		},
+	})
+}
+
+var allowedFields = map[string]bool{
+	"enrollment_status":    true,
+	"transcript_status":    true,
+	"financial_aid_status": true,
+	"orientation_status":   true,
+}
+
+func (a *Activities) NotifyAndRecord(ctx context.Context, in NotifyInput) (NotifyAndRecordResult, error) {
+	for key := range in.Fields {
+		if !allowedFields[key] {
+			return NotifyAndRecordResult{}, temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("field not allowed: %s", key), "FieldNotAllowed", nil)
+		}
+	}
+	return invokeDiaphora[NotifyAndRecordResult](ctx, a, DiaphoraRequest{
+		Plan:       PlanNotifyAndRecord,
+		Parameters: map[string]any{"student_id": in.StudentID, "channel": in.Channel, "text": in.Text, "fields": in.Fields},
+	})
+}

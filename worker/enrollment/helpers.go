@@ -1,6 +1,6 @@
 package enrollment
 
-//Date math and the Slack button builders
+var itemOffice = map[string]string{"transcript": "Registrar", "financial_aid": "Financial Aid", "orientation": "Orientation"}
+var officeChannel = map[string]string{"Registrar": "#registrar", "Financial Aid": "#finaid", "Orientation": "#orientation"}
 
-// itemOffice (item key -> office) and officeChannel (office -> Slack channel).
-// Slack button blocks for officeDecision.
+//Date math and the Slack button builders
