@@ -35,8 +35,7 @@ func main() {
 	//Client is nil until later when I figure that out
 	w := worker.New(c, "enrollment", worker.Options{})
 	w.RegisterActivity(acts)
-	//Workflow not created yet so uncomment this later
-	//w.RegisterWorkflow(enrollment.EnrollmentWorkflow)
+	w.RegisterWorkflow(enrollment.EnrollmentWorkflow)
 	if err := w.Run(worker.InterruptCh()); err != nil {
 		log.Fatalln("worker stopped:", err)
 	}
