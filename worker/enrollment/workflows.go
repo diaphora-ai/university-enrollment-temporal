@@ -2,6 +2,7 @@ package enrollment
 
 //condition() becomes workflow.Selector/workflow.AwaitWithTimeout; Promise.all becomes futures from workflow.ExecuteActivity; signals come from workflow.GetSignalChannel
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -16,6 +17,7 @@ type enrollmentRun struct {
 	in       EnrollmentInput
 	status   EnrollmentStatus
 	a        *Activities // nil: only names the activity methods
+	decision *OfficeDecision
 
 	depositPaid      workflow.ReceiveChannel
 	checklistUpdated workflow.ReceiveChannel
@@ -47,6 +49,13 @@ func EnrollmentWorkflow(ctx workflow.Context, in EnrollmentInput) (EnrollmentSta
 	}); err != nil {
 		return r.status, err
 	}
+	workflow.Go(ctx, func(ctx workflow.Context) {
+		for {
+			var d OfficeDecision
+			r.officeDecision.Receive(ctx, &d)
+			r.decision = &d
+		}
+	})
 
 	paid, err := r.depositStep()
 	if err != nil || !paid {
@@ -180,6 +189,10 @@ func (r *enrollmentRun) checklistLoop() error {
 		//something is missing wait for: check-every timer, checklistUpdated, or the census timer census timer fired → return nil
 		timerCtx, cancelCheck := workflow.WithCancel(ctx)
 		checkTimer := workflow.NewTimer(timerCtx, r.in.CheckEvery)
+		checkEvery := r.in.CheckEvery
+		if checkEvery <= 0 {
+			checkEvery = 24 * time.Hour
+		}
 		censusArrived := false
 		selector := workflow.NewSelector(ctx)
 		selector.AddFuture(checkTimer, func(f workflow.Future) {})
@@ -197,9 +210,36 @@ func (r *enrollmentRun) checklistLoop() error {
 	}
 }
 
-func (r *enrollmentRun) waitForOfficeDecision() error {
-	// TODO: not implemented yet.
-	return nil
+func (r *enrollmentRun) waitForOfficeDecision(key, reason string) (OfficeDecision, error) {
+	ctx := r.ctx
+	r.decision = nil
+	r.status.Pending = append(r.status.Pending, key)
+	channel := officeChannel[itemOffice[key]]
+
+	text := fmt.Sprintf("Student %s needs to make a decision on %s: %s", r.in.StudentID, key, reason)
+	if err := workflow.ExecuteActivity(ctx, r.a.NotifyAndRecord, NotifyInput{
+		Text:      text,
+		Channel:   channel,
+		StudentID: r.in.StudentID,
+	}).Get(ctx, nil); err != nil {
+		return OfficeDecision{}, err
+	}
+	for {
+		ok, err := workflow.AwaitWithTimeout(ctx, 4*time.Hour, func() bool {
+			return r.decision != nil && r.decision.Key == key
+		})
+		if err != nil {
+			return OfficeDecision{}, err
+		}
+		if ok {
+			break
+		}
+		_ = workflow.ExecuteActivity(ctx, r.a.NotifyAndRecord, NotifyInput{
+			StudentID: r.in.StudentID, Channel: channel, Text: "Still waiting: " + text,
+		}).Get(ctx, nil)
+	}
+	r.status.Pending = slices.DeleteFunc(r.status.Pending, func(k string) bool { return k == key })
+	return *r.decision, nil
 }
 
 // censusStep waits for census day and records Enrolled, or asks the Registrar if there are no credits.
