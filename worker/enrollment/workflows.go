@@ -17,14 +17,15 @@ const (
 )
 
 type enrollmentRun struct {
-	ctx       workflow.Context
-	nudgeCtx  workflow.Context // one attempt, so a retry can't double-send
-	in        EnrollmentInput
-	status    EnrollmentStatus
-	checkstat ChecklistStatus // latest SIS read: first name and office contacts
-	a         *Activities     // nil: only names the activity methods
-	decision  *OfficeDecision // nil while waiting
-
+	ctx              workflow.Context
+	nudgeCtx         workflow.Context // one attempt, so a retry can't double-send
+	in               EnrollmentInput
+	status           EnrollmentStatus
+	checkstat        ChecklistStatus      // latest SIS read: first name and office contacts
+	a                *Activities          // nil: only names the activity methods
+	decision         *OfficeDecision      // nil while waiting
+	uploads          map[string]int       // uploads per item, so a review knows a re-upload
+	lastNudge        map[string]time.Time // when each item was last nudged
 	depositPaid      workflow.ReceiveChannel
 	checklistUpdated workflow.ReceiveChannel
 	documentUploaded workflow.ReceiveChannel
@@ -47,6 +48,8 @@ func EnrollmentWorkflow(ctx workflow.Context, in EnrollmentInput) (EnrollmentSta
 		checklistUpdated: workflow.GetSignalChannel(ctx, SignalChecklistUpdated),
 		documentUploaded: workflow.GetSignalChannel(ctx, SignalDocumentUploaded),
 		officeDecision:   workflow.GetSignalChannel(ctx, SignalOfficeDecision),
+		uploads:          make(map[string]int),
+		lastNudge:        make(map[string]time.Time),
 	}
 
 	if err := workflow.SetQueryHandler(ctx, QueryStatus, func() (EnrollmentStatus, error) {
@@ -83,6 +86,34 @@ func EnrollmentWorkflow(ctx workflow.Context, in EnrollmentInput) (EnrollmentSta
 
 // censusStep waits for census day and records Enrolled, or asks the Registrar if there are no credits.
 func (r *enrollmentRun) censusStep() error {
-	// TODO: not implemented yet.
+	ctx := r.ctx
+	if err := workflow.Sleep(ctx, r.in.CensusDate.Sub(workflow.Now(ctx))); err != nil {
+		return err
+	}
+	if err := r.readChecklist(); err != nil {
+		return err
+	}
+
+	if r.checkstat.RegisteredCredits > 0 {
+		r.status.Outcome = OutcomeEnrolled
+	} else {
+		d, err := r.waitForOfficeDecision("census", "no registered credits at census")
+		if err != nil {
+			return err
+		}
+		if d.Action == DecisionAccept {
+			r.status.Outcome = OutcomeEnrolled
+		} else {
+			r.status.Outcome = OutcomeNotEnrolled
+		}
+	}
+
+	if err := workflow.ExecuteActivity(ctx, r.a.NotifyAndRecord, NotifyInput{
+		StudentID: r.in.StudentID,
+		Fields:    map[string]string{"enrollment_status": string(r.status.Outcome)},
+	}).Get(ctx, nil); err != nil {
+		return err
+	}
+	r.status.Stage = StageDone
 	return nil
 }
