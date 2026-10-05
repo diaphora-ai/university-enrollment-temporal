@@ -15,3 +15,6 @@ coverage.out
 *md
 
 .DS_Store
+
+# Personal notes, not committed.
+docs/workflow-explained.md
