@@ -46,8 +46,7 @@ portal/                         net/http server (the Next.js API routes, ported)
   .env.example
   main.go                       server setup and route table
   temporal.go                   shared Temporal client (envconfig)                              ← lib/temporal.ts
-  enrollments.go                POST start, GET list                                            ← app/api/cases/route.ts
-  enrollment.go                 GET status + event history, DELETE                              ← app/api/cases/[id]/route.ts
+  enrollments.go                POST start, GET list, GET status, DELETE                        ← app/api/cases/route.ts + [id]/route.ts
   signal.go                     POST depositPaid, checklistUpdated, officeDecision
   documents.go                  POST upload for a checklist item: store it, signal documentUploaded
   slack.go                      POST Slack interactions (signature check → officeDecision)     ← app/api/slack/interactions/route.ts

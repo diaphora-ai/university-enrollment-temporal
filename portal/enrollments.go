@@ -5,6 +5,8 @@ package main
 
 //GET /enrollments lists runs
 
+//GET /enrollments/{id} returns the status query DELETE terminates the run
+
 import (
 	"cmp"
 	"encoding/json"
@@ -13,6 +15,7 @@ import (
 
 	"enrollment/worker/enrollment"
 
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 )
 
@@ -65,4 +68,53 @@ func (s *server) startEnrollment(w http.ResponseWriter, r *http.Request) {
 // units turns a request number into a duration: 1.5 means a day and a half
 func (s *server) units(n float64) time.Duration {
 	return time.Duration(n * float64(s.unit))
+}
+
+func (s *server) getEnrollment(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	val, err := s.temporal.QueryWorkflow(r.Context(), id, "", enrollment.QueryStatus)
+	if err != nil {
+		temporalFailed(w, err, id)
+		return
+	}
+	var st enrollment.EnrollmentStatus
+	if err := val.Get(&st); err != nil { // the query result arrives encoded; Get decodes it
+		temporalFailed(w, err, id)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) listEnrollments(w http.ResponseWriter, r *http.Request) {
+	response, err := s.temporal.ListWorkflow(r.Context(), &workflowservice.ListWorkflowExecutionsRequest{
+		Query: `WorkflowType="EnrollmentWorkflow"`,
+	})
+	if err != nil {
+		temporalFailed(w, err, "list enrollments")
+		return
+	}
+	type summary struct {
+		WorkflowID string    `json:"workflow_id"`
+		Status     string    `json:"status"`
+		StartTime  time.Time `json:"start_time"`
+	}
+	out := []summary{}
+	for _, e := range response.Executions {
+		out = append(out, summary{
+			WorkflowID: e.Execution.WorkflowId,
+			Status:     e.Status.String(),
+			StartTime:  e.StartTime.AsTime(),
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) terminateEnrollment(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	err := s.temporal.TerminateWorkflow(r.Context(), id, "", "terminated by API")
+	if err != nil {
+		temporalFailed(w, err, id)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
