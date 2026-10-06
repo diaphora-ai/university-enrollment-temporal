@@ -14,6 +14,7 @@ const (
 	officeRepingEvery = 4 * time.Hour
 	defaultCheckEvery = 24 * time.Hour
 	admissionsContact = "admissions@example.edu"
+	censusKey         = "census" // the Registrar's decision at census, not a checklist item
 )
 
 type enrollmentRun struct {
@@ -23,7 +24,7 @@ type enrollmentRun struct {
 	status           EnrollmentStatus
 	checkstat        ChecklistStatus      // latest SIS read: first name and office contacts
 	a                *Activities          // nil: only names the activity methods
-	decision         *OfficeDecision      // nil while waiting
+	queuedUpload     *DocumentUploaded    // an upload that ended an office wait, handled next
 	uploads          map[string]int       // uploads per item, so a review knows a re-upload
 	lastNudge        map[string]time.Time // when each item was last nudged
 	depositPaid      workflow.ReceiveChannel
@@ -58,15 +59,6 @@ func EnrollmentWorkflow(ctx workflow.Context, in EnrollmentInput) (EnrollmentSta
 		return r.status, err
 	}
 
-	// Store every office decision as it arrives
-	workflow.Go(ctx, func(ctx workflow.Context) {
-		for {
-			var d OfficeDecision
-			r.officeDecision.Receive(ctx, &d)
-			r.decision = &d
-		}
-	})
-
 	paid, err := r.depositStep()
 	if err != nil || !paid {
 		return r.status, err
@@ -97,7 +89,7 @@ func (r *enrollmentRun) censusStep() error {
 	if r.checkstat.RegisteredCredits > 0 {
 		r.status.Outcome = OutcomeEnrolled
 	} else {
-		d, err := r.waitForOfficeDecision("census", "no registered credits at census")
+		d, _, err := r.waitForOfficeDecision(censusKey, "no registered credits at census")
 		if err != nil {
 			return err
 		}

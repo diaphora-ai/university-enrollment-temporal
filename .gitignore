@@ -8,6 +8,7 @@
 /bin/
 *.exe
 *.test
+/uploads 
 
 # Test and tool output.
 coverage.out
