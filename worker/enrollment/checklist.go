@@ -54,9 +54,7 @@ func (r *enrollmentRun) readChecklist() error {
 	return nil
 }
 
-// nudgeOrEscalate runs on every pass, including passes woken by a signal, so it only acts on an
-// item once checkEvery has passed since its last nudge. That gives the student time to respond
-// before the next nudge or an escalation.
+// nudgeOrEscalate runs on every pass, including passes woken by a signal
 func (r *enrollmentRun) nudgeOrEscalate(checkEvery time.Duration) error {
 	for i := range r.status.Checklist {
 		item := &r.status.Checklist[i]
@@ -70,9 +68,12 @@ func (r *enrollmentRun) nudgeOrEscalate(checkEvery time.Duration) error {
 			r.nudgeItem(item, nil)
 			continue
 		}
-		d, err := r.waitForOfficeDecision(item.Key, fmt.Sprintf("still missing after %d nudges", maxNudges))
+		d, decided, err := r.waitForOfficeDecision(item.Key, fmt.Sprintf("still missing after %d nudges", maxNudges))
 		if err != nil {
 			return err
+		}
+		if !decided {
+			return nil // census or an upload ended the wait; the loop takes it from here
 		}
 		r.applyDecision(item, d)
 	}
@@ -81,6 +82,13 @@ func (r *enrollmentRun) nudgeOrEscalate(checkEvery time.Duration) error {
 
 func (r *enrollmentRun) waitForNextEvent(censusTimer workflow.Future, checkEvery time.Duration) (censusArrived bool, err error) {
 	ctx := r.ctx
+
+	// An upload that arrived while we were waiting on an office is handled first.
+	if up := r.queuedUpload; up != nil {
+		r.queuedUpload = nil
+		return false, r.handleUpload(*up)
+	}
+
 	timerCtx, cancelCheck := workflow.WithCancel(ctx)
 	defer cancelCheck()
 	checkTimer := workflow.NewTimer(timerCtx, checkEvery)
@@ -176,11 +184,13 @@ func (r *enrollmentRun) handleUpload(up DocumentUploaded) error {
 		r.nudgeItem(item, review.Reasons)
 
 	default:
-		d, err := r.waitForOfficeDecision(item.Key, "unsure document: "+strings.Join(review.Reasons, "; "))
+		d, decided, err := r.waitForOfficeDecision(item.Key, "unsure document: "+strings.Join(review.Reasons, "; "))
 		if err != nil {
 			return err
 		}
-		r.applyDecision(item, d)
+		if decided {
+			r.applyDecision(item, d)
+		}
 	}
 	return nil
 }

@@ -21,10 +21,8 @@ func main() {
 	mux.HandleFunc("GET /enrollments/{id}", s.getEnrollment)
 	mux.HandleFunc("GET /enrollments", s.listEnrollments)
 	mux.HandleFunc("DELETE /enrollments/{id}", s.terminateEnrollment)
-	// TODO: the remaining routes.
 	mux.HandleFunc("POST /enrollments/{id}/signals/{name}", s.sendSignal)
-	// mux.HandleFunc("POST /enrollments/{id}/documents", s.uploadDocument)
-	// mux.HandleFunc("POST /scenarios/{name}", s.startScenario)
+	mux.HandleFunc("POST /enrollments/{id}/documents", s.uploadDocument)
 
 	log.Println("portal listening on http://localhost:8081")
 	log.Fatal(http.ListenAndServe(":8081", mux))
