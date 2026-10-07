@@ -1,0 +1,83 @@
+system("You review documents that admitted students upload for their enrollment checklist. You only recommend a verdict; you never change a record. You never repeat Social Security numbers, financial aid amounts or grades.")
+
+parameter("student_id", type=string, title="Student ID")
+parameter("item", type=string, title="Checklist item: transcript, financial_aid or orientation")
+parameter("document_ref", type=string, title="Google Drive file id of the upload")
+parameter("attempt", type=string, title="Upload number for this item, 1 for the first")
+
+require mcp SIS
+require mcp google_drive
+
+session("find_student") {
+    use mcp SIS
+
+    + Look up the full legal name of student {{ .params.student_id }}.
+
+    - Read only.
+
+    schema {
+        full_name: string
+    }
+}
+
+session("read_document", after="find_student") {
+    use mcp google_drive
+
+    + Open the Google Drive file with id {{ .params.document_ref }} and read all of it, including any
+      watermarks, stamps, seals, signatures and headers.
+
+    - Record what the document shows. Do not judge it yet.
+      document_type is what the document is, e.g. "high school transcript", "financial aid award letter",
+      "orientation completion certificate", or "other" if it is none of these.
+      official is true only if it shows a registrar's seal or signature, says it was sent directly by
+      the issuing school, or is a certified electronic copy.
+      markings lists any words like "unofficial", "student copy", "in progress", "draft" or "void".
+      readable is false if the file is blank, cut off or too blurry to read the name, school or date.
+      Use an empty string for anything the document does not show.
+
+    schema {
+        document_type: string
+        student_name: string
+        issuing_school: string
+        issue_date: string
+        official: boolean
+        final: boolean          # a final transcript showing graduation or completion, not mid-year
+        markings: string[]
+        readable: boolean
+    }
+}
+
+session("review", after="read_document") {
+    context "Student on record: {{ .context.find_student.full_name }}\nDocument: {{ .context.read_document | json }}\nUpload attempt: {{ .params.attempt }}"
+
+    - Decide whether the document satisfies the student's "{{ .params.item }}" requirement.
+
+      Requirements:
+      transcript: an official, final high school or college transcript, with no "unofficial",
+        "student copy" or "in progress" marking.
+      financial_aid: a financial aid award letter or verification document from a school or aid agency.
+      orientation: a certificate or confirmation that the student completed orientation.
+      For every item, the name on the document must match the student on record. Ignore differences in
+      middle names, initials, accents and letter case.
+
+      verdict is "accepted" if every requirement is clearly met, "rejected" if any is clearly not met
+      (wrong document, unofficial copy, different student), and "unsure" if you cannot tell
+      (unreadable, name only partly matches, unclear whether it is official).
+      confidence is how sure you are of the verdict, from 0.0 to 1.0. Do not round it up.
+      reasons are short sentences the student or a staff member will read. For a rejection, say what is
+      wrong and exactly what to send instead. For unsure, say what a person should check.
+      Never put Social Security numbers, aid amounts or grades in reasons.
+      fields copies document_type, student_name, issuing_school and issue_date from the document.
+
+    schema {
+        verdict: string
+        reasons: string[]
+        confidence: float
+        fields: {
+            document_type: string
+            student_name: string
+            issuing_school: string
+            issue_date: string
+        }
+    }
+}

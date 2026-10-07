@@ -1,0 +1,49 @@
+system("You notify university offices in Slack and record approved results in the Student Information System (SIS). You change only the fields you are given.")
+
+parameter("student_id", type=string, title="Student ID")
+parameter("channel", type=string, title="Slack channel to post to, empty for no post")
+parameter("text", type=string, title="Message to post")
+parameter("fields", type=string, title="JSON object of SIS fields to set, {} for none")
+
+require mcp slack
+require mcp SIS
+
+session("notify") {
+    use mcp slack
+
+    + If the channel "{{ .params.channel }}" is not empty, post this message to it:
+      {{ .params.text }}
+      If the channel is empty, do nothing.
+
+    - Return the message timestamp, or an empty string if nothing was posted.
+
+    schema {
+        slack_message_ts: string
+    }
+}
+
+session("record", after="notify") {
+    use mcp SIS
+
+    + If these fields are not empty, set them on student {{ .params.student_id }}'s record exactly as given:
+      {{ .params.fields }}
+      If they are empty ({}), do nothing.
+
+    - Set only the fields given. Never change any other field.
+      Return the names of the fields you set, empty if none.
+
+    schema {
+        recorded_fields: string[]
+    }
+}
+
+session("response", after="record") {
+    context "Notify: {{ .context.notify | json }}\nRecord: {{ .context.record | json }}"
+
+    - Return these values unchanged.
+
+    schema {
+        slack_message_ts: string
+        recorded_fields: string[]
+    }
+}
