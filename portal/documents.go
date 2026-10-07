@@ -2,10 +2,14 @@ package main
 
 import (
 	"enrollment/worker/enrollment"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/google/uuid"
 )
 
 // POST /enrollments/{id}/documents saves uploaded file under uploads/ and signals documentUploaded
@@ -23,20 +27,10 @@ func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	dir := filepath.Join("uploads", id)
-	path := filepath.Join(dir, filepath.Base(header.Filename))
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create upload directory")
-		return
-	}
-	outFile, err := os.Create(path)
+	path, err := saveUpload(id, item, header.Filename, file)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create upload file")
-		return
-	}
-	defer outFile.Close()
-	if _, err := io.Copy(outFile, file); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to write upload file")
+		log.Printf("%s: save upload: %v", id, err)
+		writeError(w, http.StatusInternalServerError, "failed to save upload")
 		return
 	}
 	err = s.temporal.SignalWorkflow(r.Context(), id, "", enrollment.SignalDocumentUploaded,
@@ -46,4 +40,22 @@ func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// saveUpload writes the file to uploads/<id>/ and returns its path
+func saveUpload(id, item, filename string, r io.Reader) (string, error) {
+	dir := filepath.Join("uploads", id)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%s-%s-%s", item, uuid.NewString()[:8], filepath.Base(filename)))
+	out, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	defer out.Close()
+	if _, err := io.Copy(out, r); err != nil {
+		return "", err
+	}
+	return path, nil
 }

@@ -36,7 +36,6 @@ func newServer() (*server, error) {
 	return &server{temporal: c, unit: unit}, nil
 }
 
-// writeJSON sends v as a JSON response with the given status code.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -48,8 +47,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// temporalFailed writes the right error for a failed Temporal call: 404 if the run doesn't
-// exist, 503 otherwise (the real error goes to the log).
+// temporalFailed writes the right error for a failed Temporal call
 func temporalFailed(w http.ResponseWriter, err error, id string) {
 	var notFound *serviceerror.NotFound
 	if errors.As(err, &notFound) {
