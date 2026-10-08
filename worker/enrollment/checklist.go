@@ -20,6 +20,12 @@ func (r *enrollmentRun) checklistLoop() error {
 	if checkEvery <= 0 {
 		checkEvery = defaultCheckEvery
 	}
+	// At census, open item decisions no longer matter.
+	defer func() {
+		for _, key := range slices.Clone(r.status.Pending) {
+			r.resolve(key)
+		}
+	}()
 
 	for {
 		if err := r.readChecklist(); err != nil {
@@ -50,15 +56,22 @@ func (r *enrollmentRun) readChecklist() error {
 		return err
 	}
 	r.checkstat = cs
+	for i := range cs.Items {
+		if cs.Items[i].DueDate.IsZero() {
+			cs.Items[i].DueDate = r.in.CensusDate // no due date in the SIS: the item is due by census
+		}
+	}
 	r.status.Checklist = mergeChecklist(cs.Items, r.status.Checklist)
 	return nil
 }
 
-// nudgeOrEscalate runs on every pass, including passes woken by a signal
+// nudgeOrEscalate runs on every pass, including passes woken by a signal. Items waiting on an
+// office are left alone until it decides.
 func (r *enrollmentRun) nudgeOrEscalate(checkEvery time.Duration) error {
+	r.remindOffices()
 	for i := range r.status.Checklist {
 		item := &r.status.Checklist[i]
-		if item.State != ItemMissing {
+		if item.State != ItemMissing || slices.Contains(r.status.Pending, item.Key) {
 			continue
 		}
 		if workflow.Now(r.ctx).Sub(r.lastNudge[item.Key]) < checkEvery {
@@ -68,36 +81,37 @@ func (r *enrollmentRun) nudgeOrEscalate(checkEvery time.Duration) error {
 			r.nudgeItem(item, nil)
 			continue
 		}
-		d, decided, err := r.waitForOfficeDecision(item.Key, fmt.Sprintf("still missing after %d nudges", maxNudges))
-		if err != nil {
+		if err := r.escalate(item.Key, fmt.Sprintf("still missing after %d nudges", item.Nudges)); err != nil {
 			return err
 		}
-		if !decided {
-			return nil // census or an upload ended the wait; the loop takes it from here
-		}
-		r.applyDecision(item, d)
 	}
 	return nil
 }
 
+// waitForNextEvent is the one place the checklist waits: for the check timer, census, an upload,
+// an SIS change or an office decision, whichever comes first.
 func (r *enrollmentRun) waitForNextEvent(censusTimer workflow.Future, checkEvery time.Duration) (censusArrived bool, err error) {
 	ctx := r.ctx
 
-	// An upload that arrived while we were waiting on an office is handled first.
-	if up := r.queuedUpload; up != nil {
-		r.queuedUpload = nil
-		return false, r.handleUpload(*up)
+	wait := checkEvery
+	if len(r.status.Pending) > 0 && officeRepingEvery < wait {
+		wait = officeRepingEvery // wake in time to remind the office
 	}
-
 	timerCtx, cancelCheck := workflow.WithCancel(ctx)
 	defer cancelCheck()
-	checkTimer := workflow.NewTimer(timerCtx, checkEvery)
+	checkTimer := workflow.NewTimer(timerCtx, wait)
 	var uploaded *DocumentUploaded // stays nil unless an upload is what woke us
+	var decision *OfficeDecision   // likewise for an office decision
 	selector := workflow.NewSelector(ctx)
 	selector.AddReceive(r.documentUploaded, func(c workflow.ReceiveChannel, _ bool) {
 		var up DocumentUploaded
 		c.Receive(ctx, &up) // take the signal off the channel, or it wins every pass
 		uploaded = &up
+	})
+	selector.AddReceive(r.officeDecision, func(c workflow.ReceiveChannel, _ bool) {
+		var d OfficeDecision
+		c.Receive(ctx, &d)
+		decision = &d
 	})
 	selector.AddFuture(checkTimer, func(f workflow.Future) {})
 	selector.AddReceive(r.checklistUpdated, func(c workflow.ReceiveChannel, _ bool) {
@@ -108,29 +122,39 @@ func (r *enrollmentRun) waitForNextEvent(censusTimer workflow.Future, checkEvery
 	})
 	selector.Select(ctx)
 
-	// Handle the upload after Select, not inside the callback
+	// Handle signals after Select, not inside the callback, since both run activities.
 	if uploaded != nil {
 		if err := r.handleUpload(*uploaded); err != nil {
 			return false, err
 		}
 	}
+	if decision != nil {
+		r.handleDecision(*decision)
+	}
 	return censusArrived, nil
+}
+
+// handleDecision applies an office's decision to the item it names, pending or not, so a
+// decision is never dropped.
+func (r *enrollmentRun) handleDecision(d OfficeDecision) {
+	item := r.item(d.Key)
+	if item == nil {
+		workflow.GetLogger(r.ctx).Warn("decision for an unknown item", "key", d.Key)
+		return
+	}
+	r.resolve(d.Key)
+	r.applyDecision(item, d)
 }
 
 // A failed nudge is logged and not counted, so the next pass tries again.
 func (r *enrollmentRun) nudgeItem(item *ChecklistItem, reasons []string) {
 	ctx := r.ctx
-	due := item.DueDate
-	if due.IsZero() {
-		due = r.in.CensusDate
-	}
-
 	var result NudgeResult
 	if err := workflow.ExecuteActivity(r.nudgeCtx, r.a.Nudge, NudgeInput{
 		StudentID:     r.in.StudentID,
 		FirstName:     r.checkstat.FirstName,
 		Item:          item.Key,
-		Deadline:      due.Format("January 2"),
+		Deadline:      item.DueDate.Format("January 2"),
 		OfficeContact: r.officeContact(item.Key),
 		NudgeNumber:   item.Nudges + 1,
 		Reasons:       reasons,
@@ -158,13 +182,7 @@ func (r *enrollmentRun) handleUpload(up DocumentUploaded) error {
 	}
 	r.status.Reviews = append(r.status.Reviews, review)
 
-	var item *ChecklistItem
-	for i := range r.status.Checklist {
-		if r.status.Checklist[i].Key == up.Item {
-			item = &r.status.Checklist[i]
-			break
-		}
-	}
+	item := r.item(up.Item)
 	if item == nil {
 		// Not on this student's checklist: log it rather than fail the whole workflow.
 		workflow.GetLogger(r.ctx).Warn("upload for an unknown item", "item", up.Item)
@@ -180,16 +198,20 @@ func (r *enrollmentRun) handleUpload(up DocumentUploaded) error {
 		}).Get(r.ctx, nil)
 
 	case review.Verdict == VerdictRejected:
-		item.Nudges = 0
+		// Counts toward escalation, so repeated bad uploads still reach an office.
 		r.nudgeItem(item, review.Reasons)
 
 	default:
-		d, decided, err := r.waitForOfficeDecision(item.Key, "unsure document: "+strings.Join(review.Reasons, "; "))
-		if err != nil {
-			return err
-		}
-		if decided {
-			r.applyDecision(item, d)
+		return r.escalate(item.Key, "unsure document: "+strings.Join(review.Reasons, "; "))
+	}
+	return nil
+}
+
+// item returns the checklist item with key, or nil.
+func (r *enrollmentRun) item(key string) *ChecklistItem {
+	for i := range r.status.Checklist {
+		if r.status.Checklist[i].Key == key {
+			return &r.status.Checklist[i]
 		}
 	}
 	return nil
@@ -215,11 +237,7 @@ func (r *enrollmentRun) applyDecision(item *ChecklistItem, decision OfficeDecisi
 		item.State = ItemWaived
 	case DecisionExtend:
 		item.Nudges = 0
-		base := item.DueDate
-		if base.IsZero() {
-			base = workflow.Now(r.ctx)
-		}
-		item.DueDate = base.Add(r.in.ExtendBy)
+		item.DueDate = item.DueDate.Add(r.in.ExtendBy)
 	}
 }
 

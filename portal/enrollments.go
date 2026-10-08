@@ -44,13 +44,14 @@ func (s *server) startEnrollment(w http.ResponseWriter, r *http.Request) {
 	// the workflow only sees fixed dates.
 	now := time.Now().UTC()
 	in := enrollment.EnrollmentInput{
-		StudentID:       req.StudentID,
-		Term:            req.Term,
-		DepositDeadline: now.Add(s.units(req.DepositIn)),
-		CensusDate:      now.Add(s.units(req.CensusIn)),
-		CheckEvery:      s.units(cmp.Or(req.CheckEvery, 1)),
-		ExtendBy:        s.units(cmp.Or(req.ExtendBy, 5)),
-		ReviewThreshold: cmp.Or(req.ReviewThreshold, 0.8),
+		StudentID:        req.StudentID,
+		Term:             req.Term,
+		DepositDeadline:  now.Add(s.units(req.DepositIn)),
+		CensusDate:       now.Add(s.units(req.CensusIn)),
+		CheckEvery:       s.units(cmp.Or(req.CheckEvery, 1)),
+		ExtendBy:         s.units(cmp.Or(req.ExtendBy, 5)),
+		ReviewThreshold:  cmp.Or(req.ReviewThreshold, 0.8),
+		DepositReminders: []time.Duration{s.units(7), s.units(2)},
 	}
 
 	// One run per student per term. If that ID is already running, the SDK returns the existing

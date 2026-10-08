@@ -12,6 +12,8 @@ type EnrollmentInput struct {
 	CheckEvery      time.Duration `json:"check_every"`
 	ReviewThreshold float64       `json:"review_threshold"` // 0–1 confidence
 	ExtendBy        time.Duration `json:"extend_by"`
+	// How long before the deposit deadline to send reminders. Empty means 7 and 2 days.
+	DepositReminders []time.Duration `json:"deposit_reminders"`
 }
 
 // Stage is where the workflow is right now.

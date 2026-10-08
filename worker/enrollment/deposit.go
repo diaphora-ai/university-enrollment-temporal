@@ -12,8 +12,18 @@ func (r *enrollmentRun) depositStep() (paid bool, err error) {
 	ctx := r.ctx
 	deadline := r.in.DepositDeadline
 
-	//Deadline-7, Deadline-2, Deadline day of for deposit
-	for i, at := range []time.Time{deadline.Add(-7 * 24 * time.Hour), deadline.Add(-2 * 24 * time.Hour), deadline} {
+	// One stop per reminder (D-7 and D-2 by default), then the deadline itself.
+	before := r.in.DepositReminders
+	if len(before) == 0 {
+		before = defaultDepositReminders
+	}
+	var stops []time.Time
+	for _, b := range before {
+		stops = append(stops, deadline.Add(-b))
+	}
+	stops = append(stops, deadline)
+
+	for i, at := range stops {
 		// Started late? Skip reminder times that already passed, or both nudges go out at once.
 		if !at.Equal(deadline) && at.Before(workflow.Now(ctx)) {
 			continue
