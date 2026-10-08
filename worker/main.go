@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"enrollment/worker/enrollment"
 	"log"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"go.temporal.io/sdk/client"
@@ -26,13 +28,18 @@ func main() {
 	defer c.Close()
 
 	enabled := !slices.Contains([]string{"0", "false", "off"}, strings.ToLower(cmp.Or(os.Getenv("DIAPHORA_ENABLED"), "1")))
+	acts := &enrollment.Activities{DiaphoraEnabled: enabled}
 	if enabled {
-		log.Println("warning: DIAPHORA_ENABLED is on but no Diaphora client is configured yet; plan calls will fail")
+		token := os.Getenv("DIAPHORA_SESSION_TOKEN")
+		if token == "" {
+			log.Fatalln("DIAPHORA_SESSION_TOKEN must be set when DIAPHORA_ENABLED is on (or set DIAPHORA_ENABLED=0 for stub mode)")
+		}
+		acts.Client = &enrollment.DiaphoraClient{
+			BaseURL:      strings.TrimSuffix(cmp.Or(os.Getenv("DIAPHORA_BASE_URL"), enrollment.DefaultDiaphoraURL), "/"),
+			SessionToken: token,
+			HTTP:         &http.Client{Timeout: 50 * time.Second}, 
+		}
 	}
-	acts := &enrollment.Activities{
-		DiaphoraEnabled: enabled,
-	}
-	//Client is nil until later when I figure that out
 	w := worker.New(c, "enrollment", worker.Options{})
 	w.RegisterActivity(acts)
 	w.RegisterWorkflow(enrollment.EnrollmentWorkflow)

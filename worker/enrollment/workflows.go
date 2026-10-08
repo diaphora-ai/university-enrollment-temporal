@@ -17,16 +17,18 @@ const (
 	censusKey         = "census" // the Registrar's decision at census, not a checklist item
 )
 
+var defaultDepositReminders = []time.Duration{7 * 24 * time.Hour, 2 * 24 * time.Hour}
+
 type enrollmentRun struct {
 	ctx              workflow.Context
 	nudgeCtx         workflow.Context // one attempt, so a retry can't double-send
 	in               EnrollmentInput
 	status           EnrollmentStatus
-	checkstat        ChecklistStatus      // latest SIS read: first name and office contacts
-	a                *Activities          // nil: only names the activity methods
-	queuedUpload     *DocumentUploaded    // an upload that ended an office wait, handled next
-	uploads          map[string]int       // uploads per item, so a review knows a re-upload
-	lastNudge        map[string]time.Time // when each item was last nudged
+	checkstat        ChecklistStatus        // latest SIS read: first name and office contacts
+	a                *Activities            // nil: only names the activity methods
+	uploads          map[string]int         // uploads per item, so a review knows a re-upload
+	lastNudge        map[string]time.Time   // when each item was last nudged
+	escalations      map[string]*escalation // decisions we're waiting on, by key (order: status.Pending)
 	depositPaid      workflow.ReceiveChannel
 	checklistUpdated workflow.ReceiveChannel
 	documentUploaded workflow.ReceiveChannel
@@ -51,6 +53,7 @@ func EnrollmentWorkflow(ctx workflow.Context, in EnrollmentInput) (EnrollmentSta
 		officeDecision:   workflow.GetSignalChannel(ctx, SignalOfficeDecision),
 		uploads:          make(map[string]int),
 		lastNudge:        make(map[string]time.Time),
+		escalations:      make(map[string]*escalation),
 	}
 
 	if err := workflow.SetQueryHandler(ctx, QueryStatus, func() (EnrollmentStatus, error) {
@@ -89,7 +92,7 @@ func (r *enrollmentRun) censusStep() error {
 	if r.checkstat.RegisteredCredits > 0 {
 		r.status.Outcome = OutcomeEnrolled
 	} else {
-		d, _, err := r.waitForOfficeDecision(censusKey, "no registered credits at census")
+		d, err := r.waitForCensusDecision()
 		if err != nil {
 			return err
 		}

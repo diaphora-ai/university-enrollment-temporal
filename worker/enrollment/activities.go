@@ -15,8 +15,7 @@ import (
 
 type Activities struct {
 	DiaphoraEnabled bool
-	// TODO: build in worker/main.go with BaseURL, DIAPHORA_API_KEY and an http.Client.
-	Client *DiaphoraClient
+	Client          *DiaphoraClient // built in worker/main.go; nil in stub mode
 }
 
 func toFml(v any) string {
