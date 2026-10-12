@@ -26,9 +26,10 @@ var planEnv = map[PlanKey]string{
 
 // DiaphoraRequest is one plan invocation.
 type DiaphoraRequest struct {
-	Plan       PlanKey        `json:"plan"`
-	Parameters map[string]any `json:"parameters"`       // converted for FML: booleans "true"/"false", objects JSON
-	PlanID     string         `json:"planId,omitempty"` // optional override, e.g. a new plan version under test
+	Plan       PlanKey           `json:"plan"`
+	Parameters map[string]any    `json:"parameters"`          // converted for FML: booleans "true"/"false", objects JSON
+	Resources  map[string]string `json:"resources,omitempty"` // files the plan loads with `resource "name"`
+	PlanID     string            `json:"planId,omitempty"`    // optional override, e.g. a new plan version under test
 }
 
 // ResolvePlanID returns the override if set, otherwise the plan's default id from the environment.

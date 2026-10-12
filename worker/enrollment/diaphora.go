@@ -22,9 +22,10 @@ type DiaphoraClient struct {
 	HTTP         *http.Client
 }
 
-// Run calls one plan synchronously and returns its result object as raw JSON.
-func (c *DiaphoraClient) Run(ctx context.Context, plan PlanKey, planID string, params map[string]string) ([]byte, error) {
-	body, err := json.Marshal(map[string]any{"parameters": params})
+// Run calls one plan synchronously and returns its result object as raw JSON. resources are files
+// the plan loads with `resource "name"`; nil for plans that take none.
+func (c *DiaphoraClient) Run(ctx context.Context, plan PlanKey, planID string, params, resources map[string]string) ([]byte, error) {
+	body, err := json.Marshal(map[string]any{"parameters": params, "resources": resources})
 	if err != nil {
 		return nil, err
 	}

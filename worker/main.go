@@ -37,7 +37,7 @@ func main() {
 		acts.Client = &enrollment.DiaphoraClient{
 			BaseURL:      strings.TrimSuffix(cmp.Or(os.Getenv("DIAPHORA_BASE_URL"), enrollment.DefaultDiaphoraURL), "/"),
 			SessionToken: token,
-			HTTP:         &http.Client{Timeout: 50 * time.Second}, 
+			HTTP:         &http.Client{Timeout: 50 * time.Second},
 		}
 	}
 	w := worker.New(c, "enrollment", worker.Options{})
