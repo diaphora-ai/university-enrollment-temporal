@@ -15,9 +15,9 @@ require mcp gmail
 session("find_student") {
     use mcp SIS
 
-    + Look up the email address of student {{ .params.student_id }}.
+    + Call get_student with student_id "{{ .params.student_id }}". Never call update_student.
 
-    - Read only.
+    - Return the email from the record exactly as given.
 
     schema {
         email: string

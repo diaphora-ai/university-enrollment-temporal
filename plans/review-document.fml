@@ -10,9 +10,9 @@ require mcp SIS
 session("find_student") {
     use mcp SIS
 
-    + Look up the full legal name of student {{ .params.student_id }}.
+    + Call get_student with student_id "{{ .params.student_id }}". Never call update_student.
 
-    - Read only.
+    - full_name is first_name and last_name from the record, separated by a space.
 
     schema {
         full_name: string

@@ -2,7 +2,6 @@ system("You read admitted students' enrollment checklists from the university's 
 
 parameter("student_id", type=string, title="Student ID")
 
-# TODO: Configure the "SIS" MCP server before running this plan.
 require mcp SIS
 
 components {
@@ -25,16 +24,12 @@ components {
 session("read_record") {
     use mcp SIS
 
-    + Look up student {{ .params.student_id }} in the SIS. Read their first name, program,
-      enrollment checklist, holds and registered credits for the upcoming term.
+    + Call get_student with student_id "{{ .params.student_id }}". Call it once; never call update_student.
 
-    - Return exactly three items, keys transcript, financial_aid and orientation, in that order.
-      state is complete if the SIS shows the item received or done, waived if an office waived it, otherwise missing.
-      office_contact is the email of the office that owns the item: the Registrar for transcript,
-      Financial Aid for financial_aid, Orientation for orientation.
-      due_date is the item's due date in ISO 8601. If the SIS has none, use the term's first day of classes.
-      registered_credits is the total credits registered for the term, 0 if none.
-      holds lists any holds on the account by name, empty if none.
+    - Copy first_name, program, holds, registered_credits and items from the record exactly as returned.
+      items has keys transcript, financial_aid and orientation, in that order, each with its state,
+      due_date and office_contact unchanged.
+      If there is no such student, return empty strings, empty lists and 0.
 
     schema $Checklist
 }

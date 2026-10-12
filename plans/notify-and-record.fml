@@ -25,12 +25,12 @@ session("notify") {
 session("record", after="notify") {
     use mcp SIS
 
-    + If these fields are not empty, set them on student {{ .params.student_id }}'s record exactly as given:
+    + If these fields are not empty, call update_student once with student_id "{{ .params.student_id }}"
+      and fields exactly as given:
       {{ .params.fields }}
-      If they are empty ({}), do nothing.
+      If they are empty ({}), call nothing.
 
-    - Set only the fields given. Never change any other field.
-      Return the names of the fields you set, empty if none.
+    - Return recorded_fields exactly as update_student returned them, empty if you called nothing.
 
     schema {
         recorded_fields: string[]
