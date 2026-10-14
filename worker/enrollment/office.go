@@ -17,14 +17,17 @@ type escalation struct {
 }
 
 // escalate asks key's office to decide. Escalating a key that is already pending posts again
-// with the new reason (e.g. a new unsure upload), so the office sees the latest.
-func (r *enrollmentRun) escalate(key, reason string) error {
+func (r *enrollmentRun) escalate(key, reason string) {
 	text := fmt.Sprintf("Student %s needs a decision on %s: %s", r.in.StudentID, key, reason)
 	if !slices.Contains(r.status.Pending, key) {
 		r.status.Pending = append(r.status.Pending, key)
 	}
-	r.escalations[key] = &escalation{text: text, lastPost: workflow.Now(r.ctx)}
-	return r.postToOffice(key, text)
+	e := &escalation{text: text, lastPost: workflow.Now(r.ctx)}
+	r.escalations[key] = e
+	if err := r.postToOffice(key, text); err != nil {
+		workflow.GetLogger(r.ctx).Warn("escalation post failed, will retry", "key", key, "error", err)
+		e.lastPost = time.Time{}
+	}
 }
 
 // resolve stops waiting on key's office.
@@ -62,9 +65,7 @@ func (r *enrollmentRun) postToOffice(key, text string) error {
 // with reminders. Nothing else is happening at census, so here a blocking wait is fine.
 func (r *enrollmentRun) waitForCensusDecision() (OfficeDecision, error) {
 	ctx := r.ctx
-	if err := r.escalate(censusKey, "no registered credits at census"); err != nil {
-		return OfficeDecision{}, err
-	}
+	r.escalate(censusKey, "no registered credits at census")
 	defer r.resolve(censusKey)
 
 	for {

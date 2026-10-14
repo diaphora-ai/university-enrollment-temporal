@@ -81,9 +81,7 @@ func (r *enrollmentRun) nudgeOrEscalate(checkEvery time.Duration) error {
 			r.nudgeItem(item, nil)
 			continue
 		}
-		if err := r.escalate(item.Key, fmt.Sprintf("still missing after %d nudges", item.Nudges)); err != nil {
-			return err
-		}
+		r.escalate(item.Key, fmt.Sprintf("still missing after %d nudges", item.Nudges))
 	}
 	return nil
 }
@@ -202,7 +200,7 @@ func (r *enrollmentRun) handleUpload(up DocumentUploaded) error {
 		r.nudgeItem(item, review.Reasons)
 
 	default:
-		return r.escalate(item.Key, "unsure document: "+strings.Join(review.Reasons, "; "))
+		r.escalate(item.Key, "unsure document: "+strings.Join(review.Reasons, "; "))
 	}
 	return nil
 }
@@ -230,14 +228,26 @@ func (r *enrollmentRun) applyDecision(item *ChecklistItem, decision OfficeDecisi
 	switch decision.Action {
 	case DecisionAccept:
 		item.State = ItemComplete
+		r.recordItem(item)
 	case DecisionReject:
 		item.Nudges = 0
 		r.nudgeItem(item, []string{decision.Reason})
 	case DecisionWaive:
 		item.State = ItemWaived
+		r.recordItem(item)
 	case DecisionExtend:
 		item.Nudges = 0
 		item.DueDate = item.DueDate.Add(r.in.ExtendBy)
+	}
+}
+
+// recordItem writes an office's waive or accept to the SIS
+func (r *enrollmentRun) recordItem(item *ChecklistItem) {
+	if err := workflow.ExecuteActivity(r.ctx, r.a.NotifyAndRecord, NotifyInput{
+		StudentID: r.in.StudentID,
+		Fields:    map[string]string{item.Key + "_status": string(item.State)},
+	}).Get(r.ctx, nil); err != nil {
+		workflow.GetLogger(r.ctx).Warn("recording office decision failed", "item", item.Key, "error", err)
 	}
 }
 
