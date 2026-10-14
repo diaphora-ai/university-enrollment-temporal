@@ -5,10 +5,10 @@ parameter("item", type=string, title="Checklist item: transcript, financial_aid 
 parameter("document_ref", type=string, title="Path of the upload, for the audit trail")
 parameter("attempt", type=string, title="Upload number for this item, 1 for the first")
 
-require mcp SIS
+require mcp SIS_Test
 
 session("find_student") {
-    use mcp SIS
+    use mcp SIS_Test
 
     + Call get_student with student_id "{{ .params.student_id }}". Never call update_student.
 

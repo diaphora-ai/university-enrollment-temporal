@@ -159,8 +159,10 @@ func main() {
 	mcp.AddTool(server, &mcp.Tool{Name: "update_student",
 		Description: "Set enrollment_status (enrolled, declined, not_enrolled) and/or transcript_status, financial_aid_status, orientation_status (missing, complete, waived). No other field can be changed. Returns the fields set."},
 		db.updateStudent)
+	// The tunnel forwards requests with its public Host header, which the SDK's DNS-rebinding check
+	// rejects on a localhost listener. The bearer token below already guards every request.
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true})
+		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
 
 	want := []byte("Bearer " + token)
 	http.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {

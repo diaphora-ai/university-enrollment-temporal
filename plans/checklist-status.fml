@@ -2,7 +2,7 @@ system("You read admitted students' enrollment checklists from the university's 
 
 parameter("student_id", type=string, title="Student ID")
 
-require mcp SIS
+require mcp SIS_Test
 
 components {
     schema("Item") {
@@ -22,7 +22,7 @@ components {
 }
 
 session("read_record") {
-    use mcp SIS
+    use mcp SIS_Test
 
     + Call get_student with student_id "{{ .params.student_id }}". Call it once; never call update_student.
 

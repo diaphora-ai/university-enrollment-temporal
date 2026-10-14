@@ -9,11 +9,11 @@ parameter("nudge_number", type=string, title="1 for the first reminder about thi
 parameter("reasons", type=string, title="Why the last upload was rejected, empty if none")
 parameter("idempotency_key", type=string, title="Unique id for this send; a retry must reuse it")
 
-require mcp SIS
+require mcp SIS_Test
 require mcp gmail
 
 session("find_student") {
-    use mcp SIS
+    use mcp SIS_Test
 
     + Call get_student with student_id "{{ .params.student_id }}". Never call update_student.
 
@@ -30,12 +30,14 @@ session("write", after="find_student") {
       Due: {{ .params.deadline }}
       Questions go to: {{ .params.office_contact }}
       Reminder number: {{ .params.nudge_number }}
-      Problem with the last upload: {{ .params.reasons }}
+      Why the last upload was rejected (empty means nothing was rejected): "{{ .params.reasons }}"
 
     - Greet them by first name, or "Hi there" if it is empty.
       Include the due date exactly as "{{ .params.deadline }}" and the contact exactly as "{{ .params.office_contact }}".
       Reminder 1 is friendly. Reminder 2 is firmer and says the deadline is close.
-      If there is a problem with the last upload, explain it and say exactly what to send instead.
+      If the rejection reason above is empty, the student has not sent anything that was rejected: just
+      remind them the item is still needed, and never mention an upload, a file or a problem with one.
+      Only if it is not empty, explain that reason and say exactly what to send instead.
       Under 120 words, plain text, no attachments or links other than the contact.
 
     schema {

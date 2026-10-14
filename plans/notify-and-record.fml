@@ -6,7 +6,7 @@ parameter("text", type=string, title="Message to post")
 parameter("fields", type=string, title="JSON object of SIS fields to set, {} for none")
 
 require mcp slack
-require mcp SIS
+require mcp SIS_Test
 
 session("notify") {
     use mcp slack
@@ -23,7 +23,7 @@ session("notify") {
 }
 
 session("record", after="notify") {
-    use mcp SIS
+    use mcp SIS_Test
 
     + If these fields are not empty, call update_student once with student_id "{{ .params.student_id }}"
       and fields exactly as given:
