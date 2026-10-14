@@ -24,6 +24,14 @@ var planEnv = map[PlanKey]string{
 	PlanNotifyAndRecord: "DIAPHORA_PLAN_NOTIFY_RECORD",
 }
 
+// planOutput is the session whose output is the plan's result
+var planOutput = map[PlanKey]string{
+	PlanChecklistStatus: "read_record",
+	PlanReviewDocument:  "review",
+	PlanNudge:           "response",
+	PlanNotifyAndRecord: "response",
+}
+
 // DiaphoraRequest is one plan invocation.
 type DiaphoraRequest struct {
 	Plan       PlanKey           `json:"plan"`

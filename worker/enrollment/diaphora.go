@@ -14,7 +14,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-const DefaultDiaphoraURL = "https://api.diaphora.ai/router"
+const DefaultDiaphoraURL = "https://api.diaphora.io/router"
 
 type DiaphoraClient struct {
 	BaseURL      string
@@ -25,7 +25,11 @@ type DiaphoraClient struct {
 // Run calls one plan synchronously and returns its result object as raw JSON. resources are files
 // the plan loads with `resource "name"`; nil for plans that take none.
 func (c *DiaphoraClient) Run(ctx context.Context, plan PlanKey, planID string, params, resources map[string]string) ([]byte, error) {
-	body, err := json.Marshal(map[string]any{"parameters": params, "resources": resources})
+	req := map[string]any{"parameters": params}
+	if resources != nil { // Diaphora rejects "resources": null
+		req["resources"] = resources
+	}
+	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +73,13 @@ func (c *DiaphoraClient) Run(ctx context.Context, plan PlanKey, planID string, p
 	if run.Error != nil && run.Error.Message != "" {
 		return nil, fmt.Errorf("plan %s failed: %s", plan, run.Error.Message) // plain error: Temporal retries
 	}
-	if len(run.Result) == 0 || string(run.Result) == "null" {
-		return nil, fmt.Errorf("plan %s returned no result", plan)
+	var sessions map[string]json.RawMessage
+	if err := json.Unmarshal(run.Result, &sessions); err != nil {
+		return nil, fmt.Errorf("plan %s: result is not an object: %w", plan, err)
 	}
-	return run.Result, nil
+	out := sessions[planOutput[plan]]
+	if len(out) == 0 || string(out) == "null" {
+		return nil, fmt.Errorf("plan %s returned no %q session output", plan, planOutput[plan])
+	}
+	return out, nil
 }
