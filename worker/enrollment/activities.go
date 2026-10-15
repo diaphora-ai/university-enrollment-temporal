@@ -2,14 +2,10 @@ package enrollment
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"strings"
-	"unicode/utf8"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -115,37 +111,15 @@ func (a *Activities) CheckChecklist(ctx context.Context, studentID string) (Chec
 }
 
 func (a *Activities) ReviewDocument(ctx context.Context, in ReviewInput) (DocumentReview, error) {
-	req := DiaphoraRequest{
+	out, err := invokeDiaphora[DocumentReview](ctx, a, DiaphoraRequest{
 		Plan:       PlanReviewDocument,
 		Parameters: map[string]any{"student_id": in.StudentID, "item": in.Item, "document_ref": in.DocumentRef, "attempt": in.Attempt},
-	}
-	if a.DiaphoraEnabled { // the stub never opens the file
-		doc, err := readDocument(in.DocumentRef)
-		if err != nil {
-			return DocumentReview{}, err
-		}
-		req.Resources = map[string]string{"document": doc}
-	}
-	out, err := invokeDiaphora[DocumentReview](ctx, a, req)
+	})
 	if err != nil {
 		return DocumentReview{}, err
 	}
 	out.Item = in.Item
 	return out, nil
-}
-
-func readDocument(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", temporal.NewNonRetryableApplicationError("upload not found: "+path, "DocumentMissing", err)
-	}
-	if err != nil {
-		return "", err
-	}
-	if utf8.Valid(data) {
-		return string(data), nil
-	}
-	return base64.StdEncoding.EncodeToString(data), nil
 }
 
 func (a *Activities) Nudge(ctx context.Context, in NudgeInput) (NudgeResult, error) {

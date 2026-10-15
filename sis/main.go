@@ -1,6 +1,6 @@
-// sis is the demo Student Information System: an MCP server with two tools, get_student and
-// update_student. The plans only see these tools, so a school swaps in an MCP server for its real
-// SIS (e.g. Banner through Ethos) without changing the plans or the workflow.
+// sis is the demo Student Information System: an MCP server with three tools, get_student,
+// update_student and get_document. The plans only see these tools, so a school swaps in an MCP
+// server
 //
 // Students live in memory, so a restart resets the demo. Expose it with a tunnel (ngrok or
 // cloudflared) and register https://<host>/mcp in Diaphora as "SIS" with the header
@@ -12,15 +12,18 @@ import (
 	"context"
 	"crypto/subtle"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/ledongthuc/pdf"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -144,6 +147,52 @@ func (s *sis) updateStudent(_ context.Context, _ *mcp.CallToolRequest, in Update
 	return nil, out, nil
 }
 
+type DocumentInput struct {
+	DocumentRef string `json:"document_ref"`
+}
+
+// getDocument returns the text of an upload the portal saved
+func getDocument(uploads string) mcp.ToolHandlerFor[DocumentInput, any] {
+	return func(_ context.Context, _ *mcp.CallToolRequest, in DocumentInput) (*mcp.CallToolResult, any, error) {
+		path, err := filepath.Abs(in.DocumentRef)
+		if rel, relErr := filepath.Rel(uploads, path); err != nil || relErr != nil || !filepath.IsLocal(rel) {
+			return nil, nil, fmt.Errorf("no document %q", in.DocumentRef)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("no document %q", in.DocumentRef)
+		}
+		text := string(data)
+		switch mime := http.DetectContentType(data); {
+		case mime == "application/pdf":
+			if text, err = pdfText(path); err != nil {
+				return nil, nil, fmt.Errorf("unreadable PDF %q", in.DocumentRef)
+			}
+		case !strings.HasPrefix(mime, "text/"):
+			return nil, nil, fmt.Errorf("unsupported document type %s: upload a PDF or text file", mime)
+		}
+		log.Printf("get_document %s (%d chars)", in.DocumentRef, len(text))
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
+	}
+}
+
+func pdfText(path string) (string, error) {
+	f, r, err := pdf.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	text, err := r.GetPlainText()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if _, err := io.Copy(&b, text); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
 func main() {
 	_ = godotenv.Load("sis/.env")
 	token := os.Getenv("SIS_TOKEN")
@@ -159,6 +208,13 @@ func main() {
 	mcp.AddTool(server, &mcp.Tool{Name: "update_student",
 		Description: "Set enrollment_status (enrolled, declined, not_enrolled) and/or transcript_status, financial_aid_status, orientation_status (missing, complete, waived). No other field can be changed. Returns the fields set."},
 		db.updateStudent)
+	uploads, err := filepath.Abs(cmp.Or(os.Getenv("SIS_UPLOADS_DIR"), "uploads"))
+	if err != nil {
+		log.Fatalln("bad SIS_UPLOADS_DIR:", err)
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "get_document",
+		Description: "Read a document a student uploaded, by its document_ref. Returns the file itself."},
+		getDocument(uploads))
 	// The tunnel forwards requests with its public Host header, which the SDK's DNS-rebinding check
 	// rejects on a localhost listener. The bearer token below already guards every request.
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },

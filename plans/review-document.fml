@@ -2,7 +2,7 @@ system("You review documents that admitted students upload for their enrollment 
 
 parameter("student_id", type=string, title="Student ID")
 parameter("item", type=string, title="Checklist item: transcript, financial_aid or orientation")
-parameter("document_ref", type=string, title="Path of the upload, for the audit trail")
+parameter("document_ref", type=string, title="Reference of the upload in the SIS document store")
 parameter("attempt", type=string, title="Upload number for this item, 1 for the first")
 
 require mcp SIS_Test
@@ -20,9 +20,11 @@ session("find_student") {
 }
 
 session("read_document", after="find_student") {
-    resource "document"
+    use mcp SIS_Test
 
-    + Read all of the attached document, including any watermarks, stamps, seals, signatures and headers.
+    + Call get_document once with document_ref "{{ .params.document_ref }}". Never call update_student.
+      Read all of the document it returns, including any watermarks, stamps, seals, signatures and headers.
+      If get_document fails, set readable to false.
 
     - Record what the document shows. Do not judge it yet.
       document_type is what the document is, e.g. "high school transcript", "financial aid award letter",
