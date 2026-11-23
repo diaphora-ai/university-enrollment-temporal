@@ -24,15 +24,21 @@ session("read_document", after="find_student") {
 
     + Call get_document once with document_ref "{{ .params.document_ref }}". Never call update_student.
       Read all of the document it returns, including any watermarks, stamps, seals, signatures and headers.
-      If get_document fails, set readable to false.
+      If get_document fails, set readable to "no".
 
-    - Record what the document shows. Do not judge it yet.
+    - Record what the document shows. Do not judge it yet, and do not guess: when you can't tell,
+      say "unclear". "no" means the document clearly shows the opposite, not that you couldn't see it.
       document_type is what the document is, e.g. "high school transcript", "financial aid award letter",
-      "orientation completion certificate", or "other" if it is none of these.
-      official is true only if it shows a registrar's seal or signature, says it was sent directly by
-      the issuing school, or is a certified electronic copy.
-      markings lists any words like "unofficial", "student copy", "in progress", "draft" or "void".
-      readable is false if the file is blank, cut off or too blurry to read the name, school or date.
+      "orientation completion certificate", "other" if it is none of these, or "unclear".
+      official is "yes" if it clearly shows a registrar's seal or signature, says it was sent directly
+      by the issuing school, or is a certified electronic copy; "no" only if it clearly says it is not
+      (e.g. "unofficial", "student copy"); otherwise "unclear".
+      final is "yes" if it clearly shows graduation or completion, "no" if it clearly shows a mid-year
+      or in-progress record, otherwise "unclear".
+      markings lists only words actually written on the document, like "unofficial", "student copy",
+      "in progress", "draft" or "void". Never add a marking that isn't there.
+      readable is "no" if the file is blank, "partly" if it is cut off or too blurry to read the name,
+      school or date with certainty, and "yes" otherwise.
       Use an empty string for anything the document does not show.
 
     schema {
@@ -40,10 +46,10 @@ session("read_document", after="find_student") {
         student_name: string
         issuing_school: string
         issue_date: string
-        official: boolean
-        final: boolean          # a final transcript showing graduation or completion, not mid-year
+        official: string        # yes, no or unclear
+        final: string           # yes, no or unclear: a final transcript, not mid-year
         markings: string[]
-        readable: boolean
+        readable: string        # yes, partly or no
     }
 }
 
@@ -60,9 +66,14 @@ session("review", after="read_document") {
       For every item, the name on the document must match the student on record. Ignore differences in
       middle names, initials, accents and letter case.
 
-      verdict is "accepted" if every requirement is clearly met, "rejected" if any is clearly not met
-      (wrong document, unofficial copy, different student), and "unsure" if you cannot tell
-      (unreadable, name only partly matches, unclear whether it is official).
+      verdict is "accepted" if every requirement is clearly met.
+      verdict is "rejected" only if a requirement is clearly not met: the wrong kind of document, a
+      marking listed in markings (such as "unofficial"), official or final is "no", or the name clearly
+      belongs to someone else.
+      Otherwise verdict is "unsure": readable is "partly", official or final is "unclear", or the name
+      only partly matches. A document you can't fully read is never rejected; a person checks it.
+      Every reason must be something the document actually shows. Never say it is marked unofficial
+      unless markings contains such a word.
       confidence is how sure you are of the verdict, from 0.0 to 1.0. Do not round it up.
       reasons are short sentences the student or a staff member will read. For a rejection, say what is
       wrong and exactly what to send instead. For unsure, say what a person should check.
