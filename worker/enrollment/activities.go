@@ -96,10 +96,8 @@ type NudgeInput struct {
 	Reasons       []string `json:"reasons"`
 }
 
-type NotifyInput struct {
+type RecordInput struct {
 	StudentID string            `json:"student_id"`
-	Channel   string            `json:"channel"`
-	Text      string            `json:"text"`
 	Fields    map[string]string `json:"fields"`
 }
 
@@ -122,23 +120,39 @@ func (a *Activities) ReviewDocument(ctx context.Context, in ReviewInput) (Docume
 	return out, nil
 }
 
-func (a *Activities) Nudge(ctx context.Context, in NudgeInput) (NudgeResult, error) {
-	info := activity.GetInfo(ctx)
-	idempotencyKey := info.WorkflowExecution.ID + "/" + info.ActivityID
-
-	return invokeDiaphora[NudgeResult](ctx, a, DiaphoraRequest{
-		Plan: PlanNudge,
+// DraftNudge writes a reminder without sending it. Its output is validated (deadline and office
+// contact present) before the workflow hands it to SendNudge, so a bad draft never reaches a student.
+// Safe to retry: nothing leaves the building.
+func (a *Activities) DraftNudge(ctx context.Context, in NudgeInput) (NudgeDraft, error) {
+	return invokeDiaphora[NudgeDraft](ctx, a, DiaphoraRequest{
+		Plan: PlanNudgeDraft,
 		Parameters: map[string]any{
-			"student_id":      in.StudentID,
-			"first_name":      in.FirstName,
-			"item":            in.Item,
-			"deadline":        in.Deadline,
-			"office_contact":  in.OfficeContact,
-			"nudge_number":    in.NudgeNumber,
-			"reasons":         strings.Join(in.Reasons, "; "),
-			"idempotency_key": idempotencyKey,
+			"student_id":     in.StudentID,
+			"first_name":     in.FirstName,
+			"item":           in.Item,
+			"deadline":       in.Deadline,
+			"office_contact": in.OfficeContact,
+			"nudge_number":   in.NudgeNumber,
+			"reasons":        strings.Join(in.Reasons, "; "),
 		},
 	})
+}
+
+type SendNudgeInput struct {
+	StudentID string `json:"student_id"`
+	Subject   string `json:"subject"`
+	Message   string `json:"message"`
+}
+
+// SendNudge is the outbox for nudges. Email isn't wired up yet, so it fakes the send: it logs the
+// message and returns an id. Diaphora still writes and the workflow still checks every message; the
+// text is kept in the run's status, where the console shows it. A real sender (an email plan, or
+// an email API) replaces this body and nothing else. The workflow runs it with one attempt.
+func (a *Activities) SendNudge(ctx context.Context, in SendNudgeInput) (NudgeSent, error) {
+	info := activity.GetInfo(ctx)
+	id := "fake-email/" + info.WorkflowExecution.ID + "/" + info.ActivityID
+	activity.GetLogger(ctx).Info("fake email: not sent", "student", in.StudentID, "subject", in.Subject, "id", id)
+	return NudgeSent{MessageID: id}, nil
 }
 
 var allowedFields = map[string]bool{
@@ -148,15 +162,16 @@ var allowedFields = map[string]bool{
 	"orientation_status":   true,
 }
 
-func (a *Activities) NotifyAndRecord(ctx context.Context, in NotifyInput) (NotifyAndRecordResult, error) {
+// Record writes allow-listed fields to the SIS through the record plan.
+func (a *Activities) Record(ctx context.Context, in RecordInput) (RecordResult, error) {
 	for key := range in.Fields {
 		if !allowedFields[key] {
-			return NotifyAndRecordResult{}, temporal.NewNonRetryableApplicationError(
+			return RecordResult{}, temporal.NewNonRetryableApplicationError(
 				fmt.Sprintf("field not allowed: %s", key), "FieldNotAllowed", nil)
 		}
 	}
-	return invokeDiaphora[NotifyAndRecordResult](ctx, a, DiaphoraRequest{
-		Plan:       PlanNotifyAndRecord,
-		Parameters: map[string]any{"student_id": in.StudentID, "channel": in.Channel, "text": in.Text, "fields": in.Fields},
+	return invokeDiaphora[RecordResult](ctx, a, DiaphoraRequest{
+		Plan:       PlanRecord,
+		Parameters: map[string]any{"student_id": in.StudentID, "fields": in.Fields},
 	})
 }

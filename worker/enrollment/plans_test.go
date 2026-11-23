@@ -3,7 +3,7 @@ package enrollment
 import "testing"
 
 func TestResolvePlanID(t *testing.T) {
-	t.Setenv("DIAPHORA_PLAN_NUDGE", "plan-from-env")
+	t.Setenv("DIAPHORA_PLAN_NUDGE_DRAFT", "plan-from-env")
 	t.Setenv("DIAPHORA_PLAN_CHECKLIST", "")
 
 	tests := []struct {
@@ -12,8 +12,8 @@ func TestResolvePlanID(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"override wins", DiaphoraRequest{Plan: PlanNudge, PlanID: "plan-override"}, "plan-override", false},
-		{"from env", DiaphoraRequest{Plan: PlanNudge}, "plan-from-env", false},
+		{"override wins", DiaphoraRequest{Plan: PlanNudgeDraft, PlanID: "plan-override"}, "plan-override", false},
+		{"from env", DiaphoraRequest{Plan: PlanNudgeDraft}, "plan-from-env", false},
 		{"env not set", DiaphoraRequest{Plan: PlanChecklistStatus}, "", true},
 		{"unknown plan", DiaphoraRequest{Plan: "intake"}, "", true},
 	}

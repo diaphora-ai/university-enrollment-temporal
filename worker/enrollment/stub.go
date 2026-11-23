@@ -17,6 +17,10 @@ func stubOutput(plan PlanKey, p map[string]string) ([]byte, error) {
 		if transcriptMissing {
 			transcript = ItemMissing
 		}
+		credits := 12.0
+		if strings.Contains(id, "NOCRED") { // everything done, but never registered for classes
+			credits = 0
+		}
 		return json.Marshal(ChecklistStatus{
 			FirstName: "Ana",
 			Program:   "Biology BS",
@@ -25,7 +29,7 @@ func stubOutput(plan PlanKey, p map[string]string) ([]byte, error) {
 				{Key: "financial_aid", State: ItemComplete, OfficeContact: "finaid@example.edu"},
 				{Key: "orientation", State: ItemComplete, OfficeContact: "orientation@example.edu"},
 			},
-			RegisteredCredits: 12,
+			RegisteredCredits: credits,
 		})
 
 	case PlanReviewDocument:
@@ -38,31 +42,30 @@ func stubOutput(plan PlanKey, p map[string]string) ([]byte, error) {
 		}
 		return json.Marshal(review)
 
-	case PlanNudge:
-		msg := fmt.Sprintf("Hi %s, we still need your %s. It's due %s. Questions? Contact %s.",
-			p["first_name"], p["item"], p["deadline"], p["office_contact"])
+	case PlanNudgeDraft:
+		greeting := "Hi there"
+		if p["first_name"] != "" {
+			greeting = "Hi " + p["first_name"]
+		}
+		msg := fmt.Sprintf("%s, we still need your %s. It's due %s. Questions? Contact %s.",
+			greeting, p["item"], p["deadline"], p["office_contact"])
 		if p["reasons"] != "" {
 			msg += " About your last upload: " + p["reasons"]
 		}
-		return json.Marshal(NudgeResult{
-			MessageID:     "stub-" + p["idempotency_key"],
+		return json.Marshal(NudgeDraft{
+			Subject:       "Reminder: your " + p["item"],
 			Message:       msg,
 			Deadline:      p["deadline"],
 			OfficeContact: p["office_contact"],
 		})
 
-	case PlanNotifyAndRecord:
-		out := NotifyAndRecordResult{}
-		if p["channel"] != "" {
-			out.SlackMessageTS = "stub-ts"
-		}
+	case PlanRecord:
 		// fields arrives as JSON: toFml turns the map into a string.
 		var fields map[string]string
-		if p["fields"] != "" {
-			if err := json.Unmarshal([]byte(p["fields"]), &fields); err != nil {
-				return nil, fmt.Errorf("stub notify-and-record: fields: %w", err)
-			}
+		if err := json.Unmarshal([]byte(p["fields"]), &fields); err != nil {
+			return nil, fmt.Errorf("stub record: fields: %w", err)
 		}
+		out := RecordResult{}
 		for k := range fields {
 			out.RecordedFields = append(out.RecordedFields, k)
 		}

@@ -22,13 +22,13 @@ func TestValidate(t *testing.T) {
 		{"review bad verdict", DocumentReview{Verdict: "ok"}, true},
 		{"review confidence above 1", DocumentReview{Verdict: VerdictUnsure, Confidence: 1.5}, true},
 
-		{"nudge ok", NudgeResult{Message: msg, Deadline: "August 1", OfficeContact: "registrar@example.edu"}, false},
-		{"nudge deadline not in message", NudgeResult{Message: msg, Deadline: "July 15", OfficeContact: "registrar@example.edu"}, true},
-		{"nudge no contact", NudgeResult{Message: msg, Deadline: "August 1"}, true},
+		{"draft ok", NudgeDraft{Message: msg, Deadline: "August 1", OfficeContact: "registrar@example.edu"}, false},
+		{"draft deadline not in message", NudgeDraft{Message: msg, Deadline: "July 15", OfficeContact: "registrar@example.edu"}, true},
+		{"draft no contact", NudgeDraft{Message: msg, Deadline: "August 1"}, true},
+		{"draft empty", NudgeDraft{Deadline: "August 1", OfficeContact: "registrar@example.edu"}, true},
 
-		{"notify posted", NotifyAndRecordResult{SlackMessageTS: "1727.0001"}, false},
-		{"notify recorded", NotifyAndRecordResult{RecordedFields: []string{"enrollment_status"}}, false},
-		{"notify nothing", NotifyAndRecordResult{}, true},
+		{"record ok", RecordResult{RecordedFields: []string{"enrollment_status"}}, false},
+		{"record nothing", RecordResult{}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

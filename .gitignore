@@ -8,12 +8,11 @@
 /bin/
 *.exe
 *.test
-/uploads 
+/uploads
 
 # Test and tool output.
 coverage.out
 *.log
-*md
 
 .DS_Store
 

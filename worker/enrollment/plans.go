@@ -12,24 +12,27 @@ type PlanKey string
 const (
 	PlanChecklistStatus PlanKey = "checklist-status"
 	PlanReviewDocument  PlanKey = "review-document"
-	PlanNudge           PlanKey = "nudge"
-	PlanNotifyAndRecord PlanKey = "notify-and-record"
+	PlanNudgeDraft      PlanKey = "nudge-draft" // writes the message; checked in Go before anything is sent
+	PlanRecord          PlanKey = "record" // writes allow-listed SIS fields
 )
 
 // planEnv maps each plan to the env var that holds its default plan id.
 var planEnv = map[PlanKey]string{
 	PlanChecklistStatus: "DIAPHORA_PLAN_CHECKLIST",
 	PlanReviewDocument:  "DIAPHORA_PLAN_REVIEW_DOC",
-	PlanNudge:           "DIAPHORA_PLAN_NUDGE",
-	PlanNotifyAndRecord: "DIAPHORA_PLAN_NOTIFY_RECORD",
+	PlanNudgeDraft:      "DIAPHORA_PLAN_NUDGE_DRAFT",
+	PlanRecord:          "DIAPHORA_PLAN_RECORD",
 }
+
+// PlanEnv returns each plan's env var, so the worker can check them all at startup.
+func PlanEnv() map[PlanKey]string { return planEnv }
 
 // planOutput is the session whose output is the plan's result
 var planOutput = map[PlanKey]string{
 	PlanChecklistStatus: "read_record",
 	PlanReviewDocument:  "review",
-	PlanNudge:           "response",
-	PlanNotifyAndRecord: "response",
+	PlanNudgeDraft:      "draft",
+	PlanRecord:          "response",
 }
 
 // DiaphoraRequest is one plan invocation.

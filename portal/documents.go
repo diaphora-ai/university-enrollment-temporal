@@ -12,10 +12,13 @@ import (
 	"github.com/google/uuid"
 )
 
+const maxUpload = 10 << 20 // 10 MB: transcripts and letters, not videos
+
 // POST /enrollments/{id}/documents saves uploaded file under uploads/ and signals documentUploaded
 
 func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	item := r.FormValue("item")
 	if item == "" {
 		writeError(w, http.StatusBadRequest, "item is required")
@@ -23,7 +26,7 @@ func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "file is required")
+		writeError(w, http.StatusBadRequest, "file is required (at most 10 MB)")
 		return
 	}
 	defer file.Close()

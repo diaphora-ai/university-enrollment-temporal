@@ -23,7 +23,10 @@ func main() {
 	mux.HandleFunc("DELETE /enrollments/{id}", s.terminateEnrollment)
 	mux.HandleFunc("POST /enrollments/{id}/signals/{name}", s.sendSignal)
 	mux.HandleFunc("POST /enrollments/{id}/documents", s.uploadDocument)
+	mux.HandleFunc("GET /config", s.getConfig)
+	mux.HandleFunc("GET /office", s.officeInbox)
+	mux.Handle("GET /", staticFiles())
 
-	log.Println("portal listening on http://localhost:8081")
+	log.Println("portal listening on http://localhost:8081 (open it in a browser for the console)")
 	log.Fatal(http.ListenAndServe(":8081", mux))
 }

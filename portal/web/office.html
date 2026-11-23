@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Office inbox</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Enrollment console</h1>
+    <nav class="nav"><a href="/">Enrollments</a><a href="/office.html" class="active">Office inbox <span id="inbox-count" class="pill warn" hidden></span></a></nav>
+    <a class="toplink" href="http://localhost:8233" target="_blank" rel="noopener">Temporal UI ↗</a>
+  </header>
+
+  <main class="inbox">
+    <div class="inbox-head">
+      <div>
+        <h2 class="inbox-title">Decisions waiting on an office</h2>
+        <p class="hint">Each card is a student the workflow can't move forward without you. Oldest first.</p>
+      </div>
+      <div id="filters" class="filters" role="group" aria-label="Filter by office"></div>
+    </div>
+    <div id="requests"></div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="common.js"></script>
+  <script src="office.js"></script>
+</body>
+</html>

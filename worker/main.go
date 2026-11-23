@@ -8,7 +8,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/joho/godotenv"
 	"go.temporal.io/sdk/client"
@@ -27,18 +26,26 @@ func main() {
 	}
 	defer c.Close()
 
-	enabled := !slices.Contains([]string{"0", "false", "off"}, strings.ToLower(cmp.Or(os.Getenv("DIAPHORA_ENABLED"), "1")))
+	enabled := envOn("DIAPHORA_ENABLED")
 	acts := &enrollment.Activities{DiaphoraEnabled: enabled}
 	if enabled {
-		token := os.Getenv("DIAPHORA_SESSION_TOKEN")
-		if token == "" {
-			log.Fatalln("DIAPHORA_SESSION_TOKEN must be set when DIAPHORA_ENABLED is on (or set DIAPHORA_ENABLED=0 for stub mode)")
+		key := os.Getenv("DIAPHORA_API_KEY")
+		if key == "" {
+			log.Fatalln("set DIAPHORA_API_KEY when DIAPHORA_ENABLED is on (or set DIAPHORA_ENABLED=0 for stub mode)")
+		}
+		for plan, env := range enrollment.PlanEnv() {
+			if os.Getenv(env) == "" {
+				log.Fatalf("%s is not set: create the %s plan in Diaphora and put its id there", env, plan)
+			}
 		}
 		acts.Client = &enrollment.DiaphoraClient{
-			BaseURL:      strings.TrimSuffix(cmp.Or(os.Getenv("DIAPHORA_BASE_URL"), enrollment.DefaultDiaphoraURL), "/"),
-			SessionToken: token,
-			HTTP:         &http.Client{Timeout: 50 * time.Second},
+			BaseURL: strings.TrimSuffix(cmp.Or(os.Getenv("DIAPHORA_BASE_URL"), enrollment.DefaultDiaphoraURL), "/"),
+			APIKey:  key,
+			HTTP:    &http.Client{Timeout: enrollment.DiaphoraHTTPTimeout},
 		}
+	}
+	if enabled {
+		log.Println("live Diaphora; email is faked: nudges are drafted and logged, not sent")
 	}
 	w := worker.New(c, "enrollment", worker.Options{})
 	w.RegisterActivity(acts)
@@ -46,4 +53,9 @@ func main() {
 	if err := w.Run(worker.InterruptCh()); err != nil {
 		log.Fatalln("worker stopped:", err)
 	}
+}
+
+// envOn reads an on/off switch; anything but 0, false or off counts as on, and unset means on.
+func envOn(name string) bool {
+	return !slices.Contains([]string{"0", "false", "off"}, strings.ToLower(cmp.Or(os.Getenv(name), "1")))
 }

@@ -3,90 +3,57 @@ package enrollment
 import (
 	"fmt"
 	"slices"
-	"time"
 
 	"go.temporal.io/sdk/workflow"
 )
 
-// Escalating doesn't wait. It asks key's office in Slack and marks key pending; the decision
-// arrives later as an officeDecision signal, which the checklist loop applies to that item.
+// Escalating doesn't wait. It puts a request in the office's inbox (status.Requests, which the
+// portal's Office inbox shows) and marks key pending; the decision arrives later as an
+// officeDecision signal, which the checklist loop applies to that item.
 
-type escalation struct {
-	text     string    // what the office was asked
-	lastPost time.Time // when it was last posted, for reminders
-}
-
-// escalate asks key's office to decide. Escalating a key that is already pending posts again
+// escalate asks key's office to decide. Escalating a key that is already pending updates the question.
 func (r *enrollmentRun) escalate(key, reason string) {
 	text := fmt.Sprintf("Student %s needs a decision on %s: %s", r.in.StudentID, key, reason)
 	if !slices.Contains(r.status.Pending, key) {
 		r.status.Pending = append(r.status.Pending, key)
-	}
-	e := &escalation{text: text, lastPost: workflow.Now(r.ctx)}
-	r.escalations[key] = e
-	if err := r.postToOffice(key, text); err != nil {
-		workflow.GetLogger(r.ctx).Warn("escalation post failed, will retry", "key", key, "error", err)
-		e.lastPost = time.Time{}
+		r.status.Requests = append(r.status.Requests, OfficeRequest{
+			Key: key, Office: itemOffice[key], Question: text, Since: workflow.Now(r.ctx),
+		})
+	} else if i := slices.IndexFunc(r.status.Requests, func(q OfficeRequest) bool { return q.Key == key }); i >= 0 {
+		r.status.Requests[i].Question = text // asked again with a new reason, e.g. another unsure upload
 	}
 }
 
-// resolve stops waiting on key's office.
+// resolve takes key out of the office's inbox.
 func (r *enrollmentRun) resolve(key string) {
 	r.status.Pending = slices.DeleteFunc(r.status.Pending, func(k string) bool { return k == key })
-	delete(r.escalations, key)
+	r.status.Requests = slices.DeleteFunc(r.status.Requests, func(q OfficeRequest) bool { return q.Key == key })
 }
 
-// remindOffices drops pending items that got done some other way (an accepted upload, the SIS)
-// and re-posts any decision that has waited longer than officeRepingEvery.
-func (r *enrollmentRun) remindOffices() {
-	for _, key := range slices.Clone(r.status.Pending) { // ranges over the slice, not the map: replay needs a fixed order
+// settleRequests drops requests for items that got done some other way (an accepted upload, a
+// change in the SIS), so the office isn't asked about something already finished.
+func (r *enrollmentRun) settleRequests() {
+	for _, key := range slices.Clone(r.status.Pending) { // a slice, not a map: replay needs a fixed order
 		if item := r.item(key); item != nil && item.State != ItemMissing {
 			r.resolve(key)
-			continue
 		}
-		e := r.escalations[key]
-		if workflow.Now(r.ctx).Sub(e.lastPost) < officeRepingEvery {
-			continue
-		}
-		e.lastPost = workflow.Now(r.ctx)
-		_ = r.postToOffice(key, "Still waiting: "+e.text) // a failed reminder isn't worth failing the workflow
 	}
 }
 
-func (r *enrollmentRun) postToOffice(key, text string) error {
-	return workflow.ExecuteActivity(r.ctx, r.a.NotifyAndRecord, NotifyInput{
-		StudentID: r.in.StudentID,
-		Channel:   officeChannel[itemOffice[key]],
-		Text:      text,
-	}).Get(r.ctx, nil)
-}
-
-// waitForCensusDecision asks the Registrar about a student with no credits at census and waits,
-// with reminders. Nothing else is happening at census, so here a blocking wait is fine.
-func (r *enrollmentRun) waitForCensusDecision() (OfficeDecision, error) {
+// waitForCensusDecision asks the Registrar whether to count a student as enrolled at census, and
+// waits for the answer. Nothing else is happening at census, so here a blocking wait is fine.
+func (r *enrollmentRun) waitForCensusDecision(reason string) (OfficeDecision, error) {
 	ctx := r.ctx
-	r.escalate(censusKey, "no registered credits at census")
+	r.escalate(censusKey, reason+" at census; accept to count them as enrolled")
 	defer r.resolve(censusKey)
 
 	for {
-		timerCtx, cancelTimer := workflow.WithCancel(ctx)
-		timer := workflow.NewTimer(timerCtx, officeRepingEvery)
-		var got *OfficeDecision
-		sel := workflow.NewSelector(ctx)
-		sel.AddReceive(r.officeDecision, func(c workflow.ReceiveChannel, _ bool) {
-			var d OfficeDecision
-			c.Receive(ctx, &d)
-			if d.Key == censusKey { // the checklist is over; late decisions about items don't matter
-				got = &d
-			}
-		})
-		sel.AddFuture(timer, func(workflow.Future) {})
-		sel.Select(ctx)
-		cancelTimer()
-
-		if got != nil {
-			return *got, nil
+		var d OfficeDecision
+		r.officeDecision.Receive(ctx, &d)
+		if d.Key == censusKey {
+			return d, nil
 		}
-		r.remindOffices()
+		// The checklist is over; late decisions about items don't matter.
+		r.warnf("ignored %s for %s: the checklist closed at census", d.Action, d.Key)
 	}
 }

@@ -1,4 +1,4 @@
-system("You write short, helpful reminders to admitted students about what they still need to finish before they can enroll. You are warm and specific. You never include Social Security numbers, financial aid amounts or other sensitive details.")
+system("You write short, helpful reminders to admitted students about what they still need to finish before they can enroll. You are warm and specific. You never include Social Security numbers, financial aid amounts or other sensitive details. You only write; you never send anything.")
 
 parameter("student_id", type=string, title="Student ID")
 parameter("first_name", type=string, title="First name, empty if unknown")
@@ -7,24 +7,8 @@ parameter("deadline", type=string, title="Due date, already formatted, e.g. Nove
 parameter("office_contact", type=string, title="Who to contact with questions")
 parameter("nudge_number", type=string, title="1 for the first reminder about this item, 2 for the second")
 parameter("reasons", type=string, title="Why the last upload was rejected, empty if none")
-parameter("idempotency_key", type=string, title="Unique id for this send; a retry must reuse it")
 
-require mcp SIS_Test
-require mcp gmail
-
-session("find_student") {
-    use mcp SIS_Test
-
-    + Call get_student with student_id "{{ .params.student_id }}". Never call update_student.
-
-    - Return the email from the record exactly as given.
-
-    schema {
-        email: string
-    }
-}
-
-session("write", after="find_student") {
+session("draft") {
     + Write a reminder about the student's {{ .params.item }}.
       First name: {{ .params.first_name }}
       Due: {{ .params.deadline }}
@@ -39,37 +23,10 @@ session("write", after="find_student") {
       remind them the item is still needed, and never mention an upload, a file or a problem with one.
       Only if it is not empty, explain that reason and say exactly what to send instead.
       Under 120 words, plain text, no attachments or links other than the contact.
-
-    schema {
-        subject: string
-        message: string
-    }
-}
-
-session("send", after="write") {
-    use mcp gmail
-
-    + Send the message.
-      To: {{ .context.find_student.email }}
-      Subject: {{ .context.write.subject }}
-      Body: {{ .context.write.message }}
-      Message ID (if supported): {{ .params.idempotency_key }}
-
-    - Return the provider's message id.
-
-    schema {
-        message_id: string
-    }
-}
-
-session("response", after="send") {
-    context "Sent: {{ .context.send | json }}\nMessage: {{ .context.write | json }}"
-
-    - Return the message id and the message text unchanged.
       Return deadline exactly as "{{ .params.deadline }}" and office_contact exactly as "{{ .params.office_contact }}".
 
     schema {
-        message_id: string
+        subject: string
         message: string
         deadline: string
         office_contact: string

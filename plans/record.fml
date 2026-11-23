@@ -1,0 +1,21 @@
+system("You record approved results in the Student Information System (SIS). You change only the fields you are given.")
+
+parameter("student_id", type=string, title="Student ID")
+parameter("fields", type=string, title="JSON object of SIS fields to set, {} for none")
+
+require mcp SIS_Test
+
+session("response") {
+    use mcp SIS_Test
+
+    + If these fields are not empty, call update_student once with student_id "{{ .params.student_id }}"
+      and fields exactly as given:
+      {{ .params.fields }}
+      If they are empty ({}), call nothing.
+
+    - Return recorded_fields exactly as update_student returned them, empty if you called nothing.
+
+    schema {
+        recorded_fields: string[]
+    }
+}

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enrollment console</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Enrollment console</h1>
+    <nav class="nav"><a href="/" class="active">Enrollments</a><a href="/office.html">Office inbox <span id="inbox-count" class="pill warn" hidden></span></a></nav>
+    <span id="unit" class="pill muted" title="What 1 means in the start form"></span>
+    <a class="toplink" href="http://localhost:8233" target="_blank" rel="noopener">Temporal UI ↗</a>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <section class="card">
+        <h2>Start an enrollment</h2>
+        <form id="start-form">
+          <label>Student ID
+            <input name="student_id" list="students" required autocomplete="off" placeholder="SMOOTH1">
+          </label>
+          <datalist id="students">
+            <option value="SMOOTH1">everything done: enrolled</option>
+            <option value="NODEP1">never pays: declined</option>
+            <option value="TRANSCRIPT1">missing transcript: nudged, then escalated</option>
+            <option value="BADDOC1">first upload rejected, second accepted</option>
+            <option value="UNCLEAR1">blurry upload: the office decides</option>
+            <option value="NOCRED1">no credits at census: the Registrar decides</option>
+          </datalist>
+          <p id="scenario-hint" class="hint"></p>
+          <label>Term <input name="term" required value="fall26"></label>
+          <div class="row3">
+            <label>Deposit due in <input name="deposit_in" type="number" step="any" min="0.1" value="3" required></label>
+            <label>Census in <input name="census_in" type="number" step="any" min="0.2" value="8" required></label>
+            <label>Check every <input name="check_every" type="number" step="any" min="0.05" value="0.5"></label>
+          </div>
+          <button type="submit" class="primary">Start</button>
+        </form>
+      </section>
+
+      <section class="card grow">
+        <div class="card-head">
+          <h2>Enrollments</h2>
+          <button id="refresh-list" class="ghost small" title="Refresh">↻</button>
+        </div>
+        <ul id="runs" class="runs"></ul>
+      </section>
+    </aside>
+
+    <main id="detail" class="detail">
+      <div class="empty">
+        <p>Pick an enrollment on the left, or start a new one.</p>
+        <p class="hint">Each run is one student's journey from deposit to census day, driven by a Temporal workflow.</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

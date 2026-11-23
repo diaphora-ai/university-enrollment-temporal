@@ -1,6 +1,6 @@
 package enrollment
 
-// Auth is a session token pasted into the env for the demo
+// Auth is an API key (DIAPHORA_API_KEY), sent as a bearer token.
 
 import (
 	"bytes"
@@ -10,16 +10,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"go.temporal.io/sdk/temporal"
 )
 
-const DefaultDiaphoraURL = "https://api.diaphora.io/router"
+const DefaultDiaphoraURL = "https://api.diaphora.ai/router" // per automations.barndoor.ai/docs/api
+
+// DiaphoraHTTPTimeout stays under ActivityTimeout, so a slow plan fails as a retryable HTTP error
+// instead of an activity timeout.
+const DiaphoraHTTPTimeout = ActivityTimeout - 10*time.Second
 
 type DiaphoraClient struct {
-	BaseURL      string
-	SessionToken string
-	HTTP         *http.Client
+	BaseURL string
+	APIKey  string
+	HTTP    *http.Client
 }
 
 // Run calls one plan synchronously and returns its result object as raw JSON. resources are files
@@ -39,7 +44,7 @@ func (c *DiaphoraClient) Run(ctx context.Context, plan PlanKey, planID string, p
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("X-Session-Token", c.SessionToken)
+	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
@@ -53,7 +58,8 @@ func (c *DiaphoraClient) Run(ctx context.Context, plan PlanKey, planID string, p
 
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, fmt.Errorf("Diaphora 401 on %s: session token rejected, set a fresh DIAPHORA_SESSION_TOKEN", plan)
+		// Plain error: Temporal keeps retrying, so runs resume once the credential is fixed.
+		return nil, fmt.Errorf("Diaphora 401 on %s: API key rejected, check DIAPHORA_API_KEY and restart the worker", plan)
 	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests:
 		return nil, temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("Diaphora %d on %s: %s", resp.StatusCode, plan, raw), "PlanRejected", nil)

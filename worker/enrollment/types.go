@@ -65,6 +65,14 @@ type OfficeDecision struct {
 	Reason string         `json:"reason"`
 }
 
+// OfficeRequest is a decision an office has been asked to make, shown in the portal's Office inbox.
+type OfficeRequest struct {
+	Key      string    `json:"key"`    // checklist item, or "census"
+	Office   string    `json:"office"` // Registrar, Financial Aid, Orientation
+	Question string    `json:"question"`
+	Since    time.Time `json:"since"`
+}
+
 type DocumentUploaded struct {
 	Item        string `json:"item"`
 	DocumentRef string `json:"document_ref"`
@@ -75,9 +83,11 @@ type EnrollmentStatus struct {
 	Stage     Stage            `json:"stage"`
 	Outcome   Outcome          `json:"outcome"`
 	Checklist []ChecklistItem  `json:"checklist"`
-	Pending   []string         `json:"pending"` // item keys waiting on an office
+	Pending   []string         `json:"pending"`  // item keys waiting on an office
+	Requests  []OfficeRequest  `json:"requests"` // the same, with what each office was asked
 	Reviews   []DocumentReview `json:"reviews"`
 	Messages  []NudgeResult    `json:"messages"`
+	Warnings  []string         `json:"warnings"` // problems the run survived, newest last
 }
 
 const (

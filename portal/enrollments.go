@@ -27,6 +27,8 @@ type startRequest struct {
 	CheckEvery      float64 `json:"check_every"`      // optional, default 1
 	ExtendBy        float64 `json:"extend_by"`        // optional, default 5
 	ReviewThreshold float64 `json:"review_threshold"` // optional, default 0.8
+	// optional: how long before the deposit deadline to remind, default [7, 2]
+	DepositReminders []float64 `json:"deposit_reminders"`
 }
 
 func (s *server) startEnrollment(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +43,14 @@ func (s *server) startEnrollment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	reminders := []time.Duration{s.units(7), s.units(2)}
+	if req.DepositReminders != nil {
+		reminders = []time.Duration{}
+		for _, b := range req.DepositReminders {
+			reminders = append(reminders, s.units(b))
+		}
+	}
+
 	// the workflow only sees fixed dates.
 	now := time.Now().UTC()
 	in := enrollment.EnrollmentInput{
@@ -51,7 +61,7 @@ func (s *server) startEnrollment(w http.ResponseWriter, r *http.Request) {
 		CheckEvery:       s.units(cmp.Or(req.CheckEvery, 1)),
 		ExtendBy:         s.units(cmp.Or(req.ExtendBy, 5)),
 		ReviewThreshold:  cmp.Or(req.ReviewThreshold, 0.8),
-		DepositReminders: []time.Duration{s.units(7), s.units(2)},
+		DepositReminders: reminders,
 	}
 
 	// One run per student per term. If that ID is already running, the SDK returns the existing
@@ -69,6 +79,15 @@ func (s *server) startEnrollment(w http.ResponseWriter, r *http.Request) {
 // units turns a request number into a duration: 1.5 means a day and a half
 func (s *server) units(n float64) time.Duration {
 	return time.Duration(n * float64(s.unit))
+}
+
+// getConfig tells the frontend what "1" means in a start request.
+func (s *server) getConfig(w http.ResponseWriter, r *http.Request) {
+	unit := "days"
+	if s.unit == time.Minute {
+		unit = "minutes"
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"unit": unit})
 }
 
 func (s *server) getEnrollment(w http.ResponseWriter, r *http.Request) {

@@ -81,15 +81,19 @@ func (r DocumentReview) Validate() error {
 	return nil
 }
 
-// NudgeResult echoes the deadline and contact as written, so we can check the message has them.
-type NudgeResult struct {
-	MessageID     string `json:"message_id"`
+// NudgeDraft is a message the nudge-draft plan wrote but nobody has sent. It echoes the deadline
+// and contact as written, so we can check the message has them before it goes out.
+type NudgeDraft struct {
+	Subject       string `json:"subject"`
 	Message       string `json:"message"`
 	Deadline      string `json:"deadline"`
 	OfficeContact string `json:"office_contact"`
 }
 
-func (n NudgeResult) Validate() error {
+func (n NudgeDraft) Validate() error {
+	if strings.TrimSpace(n.Message) == "" {
+		return errors.New("message is empty")
+	}
 	if n.Deadline == "" || !strings.Contains(n.Message, n.Deadline) {
 		return errors.New("message does not state the deadline")
 	}
@@ -99,14 +103,28 @@ func (n NudgeResult) Validate() error {
 	return nil
 }
 
-type NotifyAndRecordResult struct {
-	SlackMessageTS string   `json:"slack_message_ts"`
+// NudgeSent is what SendNudge returns: the id the message was sent under.
+type NudgeSent struct {
+	MessageID string `json:"message_id"`
+}
+
+// NudgeResult is the audit record of one sent nudge, kept in EnrollmentStatus.Messages.
+type NudgeResult struct {
+	MessageID     string `json:"message_id"`
+	Item          string `json:"item"`
+	Message       string `json:"message"`
+	Deadline      string `json:"deadline"`
+	OfficeContact string `json:"office_contact"`
+}
+
+// RecordResult is what the record plan wrote to the SIS.
+type RecordResult struct {
 	RecordedFields []string `json:"recorded_fields"`
 }
 
-func (r NotifyAndRecordResult) Validate() error {
-	if r.SlackMessageTS == "" && len(r.RecordedFields) == 0 {
-		return errors.New("nothing was posted or recorded")
+func (r RecordResult) Validate() error {
+	if len(r.RecordedFields) == 0 {
+		return errors.New("nothing was recorded")
 	}
 	return nil
 }

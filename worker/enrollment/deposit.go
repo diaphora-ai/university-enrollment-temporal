@@ -23,7 +23,8 @@ func (r *enrollmentRun) depositStep() (paid bool, err error) {
 	}
 	stops = append(stops, deadline)
 
-	for i, at := range stops {
+	reminders := 0 // counts only reminders actually due, so a late start still opens with reminder 1
+	for _, at := range stops {
 		// Started late? Skip reminder times that already passed, or both nudges go out at once.
 		if !at.Equal(deadline) && at.Before(workflow.Now(ctx)) {
 			continue
@@ -44,25 +45,20 @@ func (r *enrollmentRun) depositStep() (paid bool, err error) {
 			break
 		}
 
-		var res NudgeResult
-		if err := workflow.ExecuteActivity(r.nudgeCtx, r.a.Nudge, NudgeInput{
+		reminders++
+		if _, err := r.sendNudge(NudgeInput{
 			StudentID:     r.in.StudentID,
 			Item:          "deposit",
 			Deadline:      deadline.Format("January 2"),
 			OfficeContact: admissionsContact,
-			NudgeNumber:   i + 1,
-		}).Get(ctx, &res); err != nil {
-			workflow.GetLogger(ctx).Warn("deposit nudge failed", "error", err)
-		} else {
-			r.status.Messages = append(r.status.Messages, res)
+			NudgeNumber:   reminders,
+		}); err != nil {
+			return false, err
 		}
 	}
 
 	if !paid {
-		if err := workflow.ExecuteActivity(ctx, r.a.NotifyAndRecord, NotifyInput{
-			StudentID: r.in.StudentID,
-			Fields:    map[string]string{"enrollment_status": "declined"},
-		}).Get(ctx, nil); err != nil {
+		if err := r.record(map[string]string{"enrollment_status": string(OutcomeDeclined)}); err != nil {
 			return false, err
 		}
 		r.status.Outcome = OutcomeDeclined
